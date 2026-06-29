@@ -221,6 +221,102 @@
       background-color: #3a1a1a;
       color: #e55;
     }
+    .calibrate-section {
+      margin-top: 10px;
+      padding: 16px;
+      background: #252525;
+      border: 1px solid #333;
+      border-radius: 5px;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .calibrate-section h2 {
+      margin: 0 0 10px;
+      font-weight: normal;
+      font-size: 16px;
+      color: #aaa;
+    }
+    .cal-step-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .cal-step-controls button {
+      background-color: #383838;
+      color: #e0e0e0;
+      border: 1px solid #555;
+      border-radius: 4px;
+      padding: 8px 14px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .cal-step-controls button:hover {
+      background-color: #444;
+    }
+    .cal-step-controls input {
+      width: 80px;
+      text-align: center;
+      font-size: 16px;
+      padding: 8px;
+      border: 1px solid #444;
+      border-radius: 4px;
+      background: #333;
+      color: #e0e0e0;
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 4px;
+      margin: 12px 0;
+    }
+    .cal-cell {
+      aspect-ratio: 1;
+      background: #333;
+      border: 2px solid #555;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      cursor: pointer;
+      color: #888;
+    }
+    .cal-cell.marked {
+      background: #2a3a2a;
+      border-color: #4a4;
+      color: #4a4;
+    }
+    .cal-info {
+      text-align: center;
+      font-size: 13px;
+      color: #888;
+      margin: 8px 0;
+    }
+    .cal-actions {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .cal-actions button {
+      background-color: #383838;
+      color: #e0e0e0;
+      border: 1px solid #555;
+      border-radius: 4px;
+      padding: 8px 16px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .cal-actions button:hover {
+      background-color: #444;
+    }
+    .cal-actions button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
   </style>
   <script>
     const randomWords = ["Apple", "Banana", "Cherry", "Date", "Elderberry", "Fig", "Grape", "Honeydew"];
@@ -336,6 +432,9 @@
       document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
       document.querySelector('[data-tab="' + tabName + '"]').classList.add('active');
       document.getElementById('tab-' + tabName).classList.add('active');
+      if (tabName === 'calibrate') {
+        calInit();
+      }
       if (tabName === 'crontab') {
         fetch('/crontab')
           .then(response => response.text())
@@ -368,6 +467,89 @@
       el.style.display = 'block';
       setTimeout(() => { el.style.display = 'none'; }, 3000);
     }
+    // Calibration
+    let calPosition = 0;
+    let calLetter = '';
+    let calExpected = 0;
+    let calNumElements = 24;
+    let calMarks = [];
+    let calOldOffsets = [];
+    function calInit() {
+      fetch('/calibrate').then(r => r.json()).then(data => {
+        calLetter = data.letter;
+        calExpected = data.expected_tick_in;
+        calNumElements = data.num_elements;
+        calPosition = data.start_position;
+        calOldOffsets = data.offsets;
+        calMarks = new Array(calNumElements).fill(null);
+        document.getElementById('cal-letter').textContent = calLetter;
+        document.getElementById('cal-position').value = calPosition;
+        document.getElementById('cal-offsets').textContent = data.offsets.join(', ');
+        calRenderGrid();
+        calUpdateInfo();
+      });
+    }
+    function calStep(position) {
+      calPosition = position;
+      document.getElementById('cal-position').value = calPosition;
+      fetch('/calibrate', {
+        method: 'POST',
+        body: JSON.stringify({position: calPosition})
+      });
+    }
+    function calStepBy(delta) {
+      calStep(calPosition + delta);
+    }
+    function calJump() {
+      calStep(parseInt(document.getElementById('cal-position').value) || 0);
+    }
+    function calMark(index) {
+      if (calMarks[index] === null) {
+        calMarks[index] = calPosition;
+      } else {
+        calMarks[index] = null;
+      }
+      calRenderGrid();
+      calUpdateInfo();
+    }
+    function calRenderGrid() {
+      const grid = document.getElementById('cal-grid');
+      let html = '';
+      for (let i = 0; i < calNumElements; i++) {
+        const marked = calMarks[i] !== null;
+        const cls = marked ? 'cal-cell marked' : 'cal-cell';
+        const label = marked ? calMarks[i] : (i + 1);
+        html += '<div class="' + cls + '" onclick="calMark(' + i + ')">' + label + '</div>';
+      }
+      grid.innerHTML = html;
+    }
+    function calUpdateInfo() {
+      const count = calMarks.filter(v => v !== null).length;
+      document.getElementById('cal-count').textContent = count + ' / ' + calNumElements;
+      document.getElementById('cal-save-btn').disabled = count < calNumElements;
+    }
+    function calSave() {
+      const offsets = calMarks.map((v, i) => calOldOffsets[i] + Math.round(v - calExpected));
+      fetch('/calibrate/save', {
+        method: 'POST',
+        body: JSON.stringify(offsets)
+      }).then(r => {
+        if (r.ok) {
+          document.getElementById('cal-offsets').textContent = offsets.join(', ');
+          calMarks = new Array(calNumElements).fill(null);
+          calRenderGrid();
+          calUpdateInfo();
+        } else {
+          showToast('Error saving calibration', 'calToast');
+        }
+      }).catch(e => showToast('Error: ' + e, 'calToast'));
+    }
+    function calCancel() {
+      fetch('/calibrate/cancel', { method: 'POST' });
+      calMarks = new Array(calNumElements).fill(null);
+      calRenderGrid();
+      calUpdateInfo();
+    }
   </script>
 </head>
 <body>
@@ -384,6 +566,7 @@
     <div class="tab-bar">
       <button class="active" data-tab="display" onclick="switchTab('display')">Display</button>
       <button data-tab="crontab" onclick="switchTab('crontab')">Crontab</button>
+      <button data-tab="calibrate" onclick="switchTab('calibrate')">Calibrate</button>
     </div>
     <div id="tab-display" class="tab-content active">
       <form id="form" method="post" action="/display">
@@ -432,6 +615,34 @@
         <br>
         <button type="button" onclick="submitCrontabForm()">Save</button>
         <div id="crontabToast" class="toast"></div>
+      </div>
+    </div>
+    <div id="tab-calibrate" class="tab-content">
+      <div class="calibrate-section">
+        <h2>Calibrate</h2>
+        <p style="font-size:13px;color:#888;margin:0 0 10px">
+          Step all flaps until each shows '<span id="cal-letter">A</span>'.
+          Tap each flap as it appears to mark its position.
+        </p>
+        <div class="cal-step-controls">
+          <button onclick="calStepBy(-10)">&lt;&lt;</button>
+          <button onclick="calStepBy(-1)">&lt;</button>
+          <input type="number" id="cal-position" value="0" onchange="calJump()">
+          <button onclick="calStepBy(1)">&gt;</button>
+          <button onclick="calStepBy(10)">&gt;&gt;</button>
+        </div>
+        <div id="cal-grid" class="cal-grid"></div>
+        <div class="cal-info">
+          Marked: <span id="cal-count">0 / 24</span>
+        </div>
+        <div class="cal-actions">
+          <button onclick="calCancel()">Cancel</button>
+          <button id="cal-save-btn" onclick="calSave()" disabled>Save Offsets</button>
+        </div>
+        <div id="calToast" class="toast"></div>
+        <p style="font-size:12px;color:#666;margin:10px 0 0">
+          Current offsets: <span id="cal-offsets">--</span>
+        </p>
       </div>
     </div>
   </div>

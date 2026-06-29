@@ -1,3 +1,5 @@
+import json
+
 from provider.ProviderArt import ProviderArt
 from provider.ProviderClock import ProviderClock
 from provider.ProviderDadJoke import ProviderDadJoke
@@ -15,8 +17,15 @@ display_order = ['vurqnmjifeba',
                  'xwtspolkhgdc']
 
 # flap offsets in display order for calibration
-display_offsets = [11, 5, -12, -8, -21, 4, 18, 17, 11, 5, 0, -3,
-                   -6, 2, 15, -18, -18, -22, 22, -2, -4, -5, 1, 2]
+_default_offsets = [11, 5, -12, -8, -21, 4, 18, 17, 11, 5, 0, -3,
+                    -6, 2, 15, -18, -18, -22, 22, -2, -4, -5, 1, 2]
+
+try:
+    with open('calibration.json', 'r') as f:
+        display_offsets = json.loads(f.read())
+    print(f"[CONFIG] Loaded calibration offsets: {display_offsets}")
+except OSError:
+    display_offsets = _default_offsets
 
 providers = {
     'CLOCK': ProviderClock(),

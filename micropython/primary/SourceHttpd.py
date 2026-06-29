@@ -8,6 +8,7 @@ from Message import Message
 from Source import Source
 from provider.Clock import Clock
 from provider.Provider import Provider
+from primary.Calibration import Calibration
 from primary.Crontab import find_matching_crontab
 from primary.Display import Display
 from primary.Httpd import Httpd, decode_url_encoded
@@ -16,6 +17,7 @@ from primary.Wifi import Wifi
 
 SOURCE_CRONTAB = "CRONTAB"
 SOURCE_OVERRIDE = "OVERRIDE"
+SOURCE_CALIBRATE = "CALIBRATE"
 
 
 class SourceHttpd(Source):
@@ -42,12 +44,19 @@ class SourceHttpd(Source):
         self.override_expiry = None
         self.override_duration_ms = 30_000  # 30 seconds
 
+        # Calibration
+        self.calibration = Calibration(display)
+
         # HTTP server
         self.httpd = Httpd({
             "POST /display": lambda url, body, sock: self.process_post_display(body),
             "GET /status": lambda url, body, sock: self.process_get_status(),
             "GET /crontab": lambda url, body, sock: self.process_get_crontab(),
             "POST /crontab": lambda url, body, sock: self.process_post_crontab(body),
+            "POST /calibrate/save": lambda url, body, sock: self.process_post_calibrate_save(body),
+            "POST /calibrate/cancel": lambda url, body, sock: self.process_post_calibrate_cancel(),
+            "POST /calibrate": lambda url, body, sock: self.process_post_calibrate(body),
+            "GET /calibrate": lambda url, body, sock: self.calibration.process_get(),
         }, port)
 
     def load_crontab(self) -> list:
@@ -93,6 +102,22 @@ class SourceHttpd(Source):
         except OSError as e:
             print(f"Error writing crontab: {e}")
             return 500, b'Error writing crontab', 'text/plain'
+
+    def process_post_calibrate(self, body: bytes) -> Tuple[int, bytes, str]:
+        self.current_source = SOURCE_CALIBRATE
+        return self.calibration.process_post(body)
+
+    def process_post_calibrate_cancel(self) -> Tuple[int, bytes, str]:
+        self.current_source = SOURCE_CRONTAB
+        self.last_crontab_data = None
+        print("[CALIBRATE] Cancelled")
+        return 200, b'', 'text/plain'
+
+    def process_post_calibrate_save(self, body: bytes) -> Tuple[int, bytes, str]:
+        result = self.calibration.process_post_save(body)
+        self.current_source = SOURCE_CRONTAB
+        self.last_crontab_data = None
+        return result
 
     def display_data_to_message(self, args: Dict[str, str], physical_motor_position: List[int]) -> Tuple['Message', int]:
         motor_pos = self.display.physical_to_virtual(physical_motor_position)
@@ -142,6 +167,14 @@ class SourceHttpd(Source):
         self.httpd.poll(1000 if is_stopped else 0)
 
         if not is_stopped:
+            return None
+
+        # Calibration bypasses all other sources
+        calibrate_message = self.calibration.pending_message()
+        if calibrate_message:
+            return calibrate_message
+
+        if self.current_source == SOURCE_CALIBRATE:
             return None
 
         self.check_override_expiry()
