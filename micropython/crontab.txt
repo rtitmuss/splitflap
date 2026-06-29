@@ -14,4 +14,4 @@
 45-46 21 * * * {"text": "Dad joke:", "format": "DAD_JOKE", "order": "diagonal_sweep"}
 
 # clock every minute
-* * * * * {"text": "STO  %H:%M    %d.%m.%Y", "format": "CLOCK", "timezone": "Europe/Stockholm"}
+* * * * * {"text": "%H:%M  %d.%m%w  %tC", "format": "CLOCK", "timezone": "Europe/Stockholm","lat":"59.33","lon":"18.07"}
