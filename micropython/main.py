@@ -9,11 +9,10 @@ from random import randint
 from machine import Pin, Timer, UART
 from micropython import const
 
-from ElementGpio import ElementGpio
+from Board import create_gpio_elements
 from ElementUart import ElementUart
 from InvertedNeoPixel import InvertedNeoPixel
 from Panel import Panel
-from PanelConfig import load_panel_config
 from Source import Source
 from SourceUart import SourceUart
 from UartFrame import UartFrame
@@ -54,25 +53,8 @@ uart_downstream = UartMessage(
              rx=Pin(17, Pin.OUT, Pin.PULL_UP),
              timeout=UART_CHAR_TIMEOUT_MS)))
 
-# panel and element
-# (hall_sensor, motor_a, motor_b, motor_c, motor_d) per element; fixed by
-# the pcb layout. unit-specific wiring (e.g. reversed motors) lives in
-# panel_config.json on each board, see PanelConfig.py
-_ELEMENT_PINS = [
-    (2, 28, 27, 26, 22),
-    (14, 18, 19, 20, 21),
-    (1, 9, 8, 7, 6),
-    (15, 10, 11, 12, 13),
-]
-
-panel_config = load_panel_config(len(_ELEMENT_PINS))
-
-panel = Panel([
-    ElementGpio(*pins,
-                hall_sensor_active=panel_config['hall_sensor_active'][i],
-                reverse_direction=panel_config['reverse_direction'][i])
-    for i, pins in enumerate(_ELEMENT_PINS)
-] + [ElementUart(uart_downstream)])
+# panel and element; pin map and per-unit wiring config in Board.py
+panel = Panel(create_gpio_elements() + [ElementUart(uart_downstream)])
 
 
 def downstream_machine_reset():

@@ -147,6 +147,8 @@ MP="mpremote connect $PORT"
 # core files needed by every panel
 CORE_FILES="
 main.py
+selftest.py
+Board.py
 Element.py
 ElementGpio.py
 ElementUart.py

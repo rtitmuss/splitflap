@@ -82,6 +82,17 @@ The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for send
 
 Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
 
+## Self test
+
+After flashing a panel, verify the hardware from the command line:
+
+```sh
+mpremote run selftest.py
+mpremote reset            # resume normal operation
+```
+
+It homes each element in turn (up to ~1.2 revolutions) and reports OK or the failure reason per element: `missed home` (motor not turning, or magnet/sensor never fires) or `dwell home` (sensor permanently active). Watch the drums while it runs — a motor wired in reverse but not configured as such in `panel_config.json` can pass homing while turning the wrong way.
+
 ## Element health
 
 Each element panics if the hall sensor misbehaves (`missed home`: no magnet seen within 1.2 revolutions; `dwell home`: sensor active too long). A panicked element stops and reports motor position `-1`, which propagates up the UART chain and appears in `GET /status` and as a red flap in the web UI. The panic reason is printed on the console of the panel it happened on. Panic state clears on reboot/machine reset.
