@@ -67,7 +67,7 @@ class Message:
         return Message(rpm, elements_delay, element_position)
 
     @classmethod
-    def word_diagonal_sweep(cls, rpm: int, word: str, sweep_offset: int, num_rows: int = 2, num_cols: int = 10):
+    def word_diagonal_sweep(cls, rpm: int, word: str, sweep_offset: int, num_rows: int, num_cols: int):
         element_position = list(map(_letter_position, word))
         elements_delay = []
         for i in range(num_rows):

@@ -33,7 +33,7 @@ class Provider:
         elif order == "sweep":
             message = Message.word_sweep(rpm, display_word, 2)
         elif order == "diagonal_sweep":
-            message = Message.word_diagonal_sweep(rpm, display_word, 2)
+            message = Message.word_diagonal_sweep(rpm, display_word, 2, display.rows, display.cols)
         elif order == "end_in_sync":
             message = Message.word_end_in_sync(rpm, display_word, motor_position)
         else:

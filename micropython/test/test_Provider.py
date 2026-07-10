@@ -7,6 +7,9 @@ from primary.Display import Display
 
 
 class MockDisplay:
+    rows = 1
+    cols = 3
+
     def adjust_word(self, s):
         return s
 
