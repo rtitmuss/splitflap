@@ -1,23 +1,54 @@
 #!/bin/bash
 # Flash splitflap firmware to a pico using mpremote.
 #
-#   ./flash.sh primary [port]      pico w with wifi, http server and providers
-#   ./flash.sh secondary [port]    downstream panel driven over uart
+#   ./flash.sh primary [port]        pico w with wifi, http server and providers
+#   ./flash.sh secondary [port]      downstream panel driven over uart
+#   ./flash.sh config <file> [port]  write per-unit hardware config
 #
 # port defaults to the first connected board (mpremote auto-detect),
 # e.g. ./flash.sh primary /dev/cu.usbmodem2101
 #
-# note: runtime files (calibration.json, timezone_cache.json) are never
-# touched, so calibration survives reflashing.
+# per-unit files (panel_config.json, calibration.json,
+# timezone_cache.json) are never touched by primary/secondary, so unit
+# specific wiring and calibration survive reflashing. use the config
+# command to program a unit's panel_config.json deliberately:
+#
+#   ./flash.sh config units/unit3.json
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
 ROLE="${1:-}"
+
+if [ "$ROLE" = "config" ]; then
+    CONFIG_FILE="${2:-}"
+    PORT="${3:-auto}"
+
+    if [ -z "$CONFIG_FILE" ] || [ ! -f "$CONFIG_FILE" ]; then
+        echo "usage: $0 config <file> [port]" >&2
+        echo "see panel_config.example.json" >&2
+        exit 1
+    fi
+
+    if ! command -v mpremote >/dev/null; then
+        echo "mpremote not found: pip install mpremote" >&2
+        exit 1
+    fi
+
+    python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$CONFIG_FILE" \
+        || { echo "$CONFIG_FILE is not valid json" >&2; exit 1; }
+
+    echo "writing $CONFIG_FILE to panel_config.json (port: $PORT)"
+    mpremote connect "$PORT" fs cp "$CONFIG_FILE" :panel_config.json
+    mpremote connect "$PORT" reset
+    echo "done"
+    exit 0
+fi
+
 PORT="${2:-auto}"
 
 if [ "$ROLE" != "primary" ] && [ "$ROLE" != "secondary" ]; then
-    echo "usage: $0 primary|secondary [port]" >&2
+    echo "usage: $0 primary|secondary [port]  or  $0 config <file> [port]" >&2
     exit 1
 fi
 
@@ -40,6 +71,7 @@ Panel.py
 Source.py
 SourceUart.py
 StepperMotor.py
+PanelConfig.py
 UartFrame.py
 UartMessage.py
 crc16.py
