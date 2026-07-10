@@ -82,6 +82,14 @@ class HttpdTest(unittest.TestCase):
         response = self.httpd.process_http_request('GET', '/missing.html', b'')
         self.assertTrue(response.startswith(b"HTTP/1.1 404"))
 
+    def test_process_http_request_path_traversal(self):
+        response = self.httpd.process_http_request('GET', '/../secret.py', b'')
+        self.assertTrue(response.startswith(b"HTTP/1.1 404"))
+
+    def test_process_http_request_path_traversal_encoded(self):
+        response = self.httpd.process_http_request('GET', '/..\\secret.py', b'')
+        self.assertTrue(response.startswith(b"HTTP/1.1 404"))
+
     def test_process_http_request_server_error(self):
         with self.assertRaises(ValueError):
             self.httpd.process_http_request('POST', '/error', b'')

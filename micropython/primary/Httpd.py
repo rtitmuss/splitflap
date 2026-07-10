@@ -73,6 +73,12 @@ def parse_headers(header_bytes):
 
 
 def _process_http_get(url: str, body: bytes, sock=None) -> Tuple[int, bytes, str]:
+    # strip query string and reject path traversal outside www/
+    url = url.split('?', 1)[0]
+    if '..' in url or '\\' in url or '\x00' in url:
+        print('rejected path:', url)
+        return 404, b'', ''
+
     url_extension = url[url.rfind("."):]
     content_type = _CONTENT_TYPE.get(url_extension, "text/html")
     file_path = "www/index.html" if url == "/" else "www/" + url
