@@ -10,7 +10,7 @@ from provider.Clock import Clock
 from provider.Provider import Provider
 from primary.Calibration import Calibration
 from primary.Crontab import find_matching_crontab
-from primary.Display import Display
+from primary.Display import Display, reorder
 from primary.Httpd import Httpd, decode_url_encoded
 from primary.Wifi import Wifi
 
@@ -78,8 +78,14 @@ class SourceHttpd(Source):
 
     def process_get_status(self) -> Tuple[int, bytes, str]:
         uptime_s = time.ticks_diff(time.ticks_ms(), self.start_ticks) // 1000
-        # a panicked or unknown element reports motor position -1
-        element_errors = [i for i, pos in enumerate(self.last_motor_position) if pos < 0]
+        # a panicked or unknown element reports motor position -1;
+        # report indices in display order (row * cols + col) so the web
+        # ui can highlight the affected flap
+        if self.last_motor_position:
+            display_position = reorder(self.last_motor_position, -1, self.display.virtual_indices)
+        else:
+            display_position = []
+        element_errors = [i for i, pos in enumerate(display_position) if pos < 0]
         status = {
             "source": self.current_source,
             "text": self.current_text,

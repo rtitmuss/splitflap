@@ -83,6 +83,15 @@
     }
     .status-dot.on { background: #4a4; }
     .status-dot.off { background: #a44; }
+    .flap.error {
+      border-color: #a44;
+      color: #a44;
+      background: #2a1616;
+    }
+    #status-health {
+      color: #a44;
+      display: none;
+    }
     .tab-bar {
       display: flex;
       width: 100%;
@@ -394,13 +403,17 @@
       const rows = status.rows || 2;
       const cols = status.cols || 12;
       const text = status.text || '';
+      const errors = new Set(status.element_errors || []);
       const padded = text.padEnd(rows * cols).slice(0, rows * cols);
       let html = '';
       for (let r = 0; r < rows; r++) {
         html += '<div class="flap-row">';
         for (let c = 0; c < cols; c++) {
-          const ch = padded[r * cols + c];
-          html += '<div class="flap">' + (ch === ' ' ? '&nbsp;' : ch.replace(/</g, '&lt;')) + '</div>';
+          const i = r * cols + c;
+          const ch = padded[i];
+          const cls = errors.has(i) ? 'flap error' : 'flap';
+          const title = errors.has(i) ? ' title="element error"' : '';
+          html += '<div class="' + cls + '"' + title + '>' + (ch === ' ' ? '&nbsp;' : ch.replace(/</g, '&lt;')) + '</div>';
         }
         html += '</div>';
       }
@@ -419,6 +432,10 @@
           document.getElementById('status-source').textContent = status.source;
           document.getElementById('status-uptime').textContent = formatUptime(status.uptime);
           document.getElementById('status-mem').textContent = formatMemory(status.mem_free);
+          const health = document.getElementById('status-health');
+          const errorCount = (status.element_errors || []).length;
+          health.textContent = errorCount ? errorCount + ' element error' + (errorCount > 1 ? 's' : '') : '';
+          health.style.display = errorCount ? 'inline' : 'none';
         })
         .catch(() => {})
         .finally(() => {
@@ -559,6 +576,7 @@
       <div id="flap-container"></div>
       <div class="status-info">
         <span><span id="wifi-dot" class="status-dot off"></span> <span id="status-source">--</span></span>
+        <span id="status-health"></span>
         <span id="status-uptime">--</span>
         <span id="status-mem">--</span>
       </div>
