@@ -58,6 +58,18 @@ class ElementUartTest(unittest.TestCase):
         self.assertEqual(self.message, self.uartMessageMock.message)
         self.assertEqual(len(self.uartMessageMock.ack), 1)
         self.assertEqual(self.elementUart.get_motor_position(), [])
+        # a lost ack must not report stopped: the downstream panel may
+        # have received the message and still be moving
+        self.assertFalse(self.elementUart.is_stopped())
+        self.assertEqual(self.elementUart.count, 2048)
+
+    def test_set_message_no_ack_with_delay_and_rotation(self):
+        self.uartMessageMock.ack.append(None)
+
+        self.elementUart.set_message(Message(15, [100], [2048 + 1]))
+
+        self.assertFalse(self.elementUart.is_stopped())
+        self.assertEqual(self.elementUart.count, 2048 + 100 + 2048)
 
     def test_set_message_with_ack_wrong_seq(self):
         self.uartMessageMock.ack.append([-1, True, [0]])

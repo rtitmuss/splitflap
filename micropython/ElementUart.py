@@ -72,9 +72,7 @@ class ElementUart:
         while self.poll(100):
             recv = self.uart_message.recv_ack()
             if not recv:
-                self.motor_position = []
-                self.count = 0
-                return
+                break  # corrupt or incomplete ack
 
             recv_seq, is_stopped, motor_position = recv
             if recv_seq != send_seq:
@@ -88,7 +86,18 @@ class ElementUart:
             else:
                 self.count = _calculate_steps(motor_position, self.element_delay, self.element_position,
                                               self.element_rotation)
-            break
+            return
+
+        # Ack lost or corrupt: the downstream panel may still have received the
+        # message, so assume the worst case (a full rotation plus any delay and
+        # extra rotations) instead of immediately reporting stopped, which
+        # would let the next message be sent mid-motion.
+        print('no ack:', send_seq)
+        self.motor_position = []
+        worst_extra = 0
+        for delay, rotation in zip(self.element_delay, self.element_rotation):
+            worst_extra = max(worst_extra, delay + max(rotation, 0) * STEPS_PER_REVOLUTION)
+        self.count = STEPS_PER_REVOLUTION + worst_extra
 
     def get_motor_position(self) -> [int]:
         return self.motor_position
