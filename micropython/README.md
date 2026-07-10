@@ -1,0 +1,99 @@
+# Split flap firmware
+
+MicroPython firmware for a chain of split flap panels, driven by Raspberry Pi Pico boards. One *primary* panel (Pico W) connects to wifi, runs a small HTTP server and decides what to display; up to five *secondary* panels (plain Pico) are daisy-chained over UART. Each panel drives four flap elements with 28BYJ-48 stepper motors and a hall effect sensor per element for homing.
+
+## Architecture
+
+The same `main.py` runs on every board and detects its role at boot: if the `network` module imports it is a Pico W and becomes the primary, otherwise it is a secondary driven over UART.
+
+Every board runs the same real-time loop: ask the message source for a new message, then step all motors at the configured rpm.
+
+```
+primary (Pico W)                      secondary (Pico)
+┌────────────────────────┐            ┌────────────────────────┐
+│ SourceHttpd            │            │ SourceUart             │
+│  wifi + http + crontab │            │  receives messages     │
+│  providers (clock etc) │            │  from upstream uart    │
+│          │             │            │          │             │
+│        Panel           │   uart     │        Panel           │
+│  4x ElementGpio        ├───────────►│  4x ElementGpio        ├──► next panel
+│  1x ElementUart ───────┤            │  1x ElementUart ───────┤
+└────────────────────────┘            └────────────────────────┘
+```
+
+Key modules:
+
+| Module | Role |
+| --- | --- |
+| `main.py` | Board setup, role detection, real-time stepper loop |
+| `Panel.py` / `Element.py` | Step generation, homing, stall detection (panic) |
+| `ElementGpio.py` | One local flap element (stepper + hall sensor) |
+| `ElementUart.py` | Proxy for all downstream elements, simulates their motion between acks |
+| `Message.py` | A display message: rpm, per-element delay and target position; word animations (sweep, random, end-in-sync, ...) |
+| `UartFrame.py` / `UartMessage.py` | Framed UART protocol with escaping and CRC16 |
+| `Source*.py` | Message sources: HTTP/crontab (primary), UART (secondary) |
+| `primary/` | Wifi, HTTP server, display mapping, calibration, crontab |
+| `provider/` | Content providers: clock, weather, word clock, dad jokes, art, ... |
+
+## Flashing
+
+Install [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html) (`pip install mpremote`), flash MicroPython onto each Pico, then:
+
+```sh
+./flash.sh primary [port]        # Pico W: core + primary/, provider/, www/, Config, secret, crontab
+./flash.sh secondary [port]      # plain Pico: core files only
+```
+
+The port defaults to auto-detect, so with one board plugged in at a time you can just run the command per board. The primary needs a `secret.py`:
+
+```python
+WIFI = {"SSID": "...", "PASSWORD": "..."}
+```
+
+Note: all panels in a chain must run the same protocol version — after changes to `UartFrame.py`/`UartMessage.py`, reflash every board in the same session.
+
+## Per-unit hardware config
+
+Hardware traits that vary between units live on the board in `panel_config.json`, not in the code, so reflashing common code cannot lose them. `flash.sh primary`/`secondary` never touch this file (nor `calibration.json` / `timezone_cache.json`).
+
+```json
+{
+  "reverse_direction": [false, false, true, false],
+  "hall_sensor_active": [0, 0, 0, 0]
+}
+```
+
+One entry per element, in board order. Program it once per unit:
+
+```sh
+./flash.sh config units/unit3.json [port]
+```
+
+A missing or invalid file falls back to safe defaults (no reversal). Keep one JSON per unit (e.g. in a `units/` directory) so the wiring of each board is recorded in the repo. See `panel_config.example.json`.
+
+## HTTP API and web UI
+
+The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for sending text, editing the crontab and calibrating flap offsets. Underneath:
+
+| Endpoint | Description |
+| --- | --- |
+| `POST /display` | Show a message for 30s, form-encoded: `text`, `format` (provider), `order`, `rpm`, provider args |
+| `GET /status` | JSON: current text, source, uptime, memory, wifi, per-element health (`element_errors` in display order, `healthy` is `null` until a full reading exists) |
+| `GET/POST /crontab` | Read/replace the crontab |
+| `GET/POST /calibrate...` | Flap offset calibration, persisted to `calibration.json` |
+
+Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
+
+## Element health
+
+Each element panics if the hall sensor misbehaves (`missed home`: no magnet seen within 1.2 revolutions; `dwell home`: sensor active too long). A panicked element stops and reports motor position `-1`, which propagates up the UART chain and appears in `GET /status` and as a red flap in the web UI. The panic reason is printed on the console of the panel it happened on. Panic state clears on reboot/machine reset.
+
+## Development and tests
+
+The code runs unmodified on CPython for testing: `conftest.py` and shims in `test/` stand in for MicroPython modules (`machine`, `micropython`, `time.ticks_*`).
+
+```sh
+pip install pytest
+cd micropython
+pytest test/
+```
