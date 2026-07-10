@@ -111,6 +111,23 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertEqual(status["element_errors"], [])
         self.assertTrue(status["healthy"])
 
+    def test_get_status_incomplete_reading_is_unknown_not_error(self):
+        import json
+        # before the first downstream ack only the primary's own elements
+        # report a position; that must not show as element errors
+        self.source_httpd.last_motor_position = [0, 1]  # display has 3
+        status_code, body, content_type = self.source_httpd.process_get_status()
+        status = json.loads(body)
+        self.assertEqual(status["element_errors"], [])
+        self.assertIsNone(status["healthy"])
+
+    def test_get_status_no_reading_is_unknown(self):
+        import json
+        status_code, body, content_type = self.source_httpd.process_get_status()
+        status = json.loads(body)
+        self.assertEqual(status["element_errors"], [])
+        self.assertIsNone(status["healthy"])
+
     def test_load_message_provider_error_does_not_raise(self):
         class RaisingProvider(Provider):
             def get_message(self, args, display, motor_position):

@@ -78,14 +78,18 @@ class SourceHttpd(Source):
 
     def process_get_status(self) -> Tuple[int, bytes, str]:
         uptime_s = time.ticks_diff(time.ticks_ms(), self.start_ticks) // 1000
-        # a panicked or unknown element reports motor position -1;
-        # report indices in display order (row * cols + col) so the web
-        # ui can highlight the affected flap
-        if self.last_motor_position:
-            display_position = reorder(self.last_motor_position, -1, self.display.virtual_indices)
+        # a panicked element reports motor position -1; report indices in
+        # display order (row * cols + col) so the web ui can highlight the
+        # affected flap. before the first downstream ack (and after a lost
+        # ack) the reading is incomplete: health is unknown, not an error
+        num_elements = self.display.display_length()
+        if len(self.last_motor_position) == num_elements:
+            display_position = reorder(self.last_motor_position, 0, self.display.virtual_indices)
+            element_errors = [i for i, pos in enumerate(display_position) if pos < 0]
+            healthy = not element_errors
         else:
-            display_position = []
-        element_errors = [i for i, pos in enumerate(display_position) if pos < 0]
+            element_errors = []
+            healthy = None
         status = {
             "source": self.current_source,
             "text": self.current_text,
@@ -94,9 +98,9 @@ class SourceHttpd(Source):
             "mem_free": gc.mem_free(),
             "uptime": uptime_s,
             "wifi": self.wifi.is_connected,
-            "elements": len(self.last_motor_position),
+            "elements": num_elements,
             "element_errors": element_errors,
-            "healthy": not element_errors,
+            "healthy": healthy,
         }
         return 200, json.dumps(status).encode('utf-8'), 'application/json'
 
