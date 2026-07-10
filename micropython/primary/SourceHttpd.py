@@ -48,16 +48,17 @@ class SourceHttpd(Source):
         self.calibration = Calibration(display)
 
         # HTTP server
-        self.httpd = Httpd({
-            "POST /display": lambda url, body, sock: self.process_post_display(body),
-            "GET /status": lambda url, body, sock: self.process_get_status(),
-            "GET /crontab": lambda url, body, sock: self.process_get_crontab(),
-            "POST /crontab": lambda url, body, sock: self.process_post_crontab(body),
-            "POST /calibrate/save": lambda url, body, sock: self.process_post_calibrate_save(body),
-            "POST /calibrate/cancel": lambda url, body, sock: self.process_post_calibrate_cancel(),
-            "POST /calibrate": lambda url, body, sock: self.process_post_calibrate(body),
-            "GET /calibrate": lambda url, body, sock: self.calibration.process_get(),
-        }, port)
+        # ordered list: more specific routes must come before their prefixes
+        self.httpd = Httpd([
+            ("POST /display", lambda url, body, sock: self.process_post_display(body)),
+            ("GET /status", lambda url, body, sock: self.process_get_status()),
+            ("GET /crontab", lambda url, body, sock: self.process_get_crontab()),
+            ("POST /crontab", lambda url, body, sock: self.process_post_crontab(body)),
+            ("POST /calibrate/save", lambda url, body, sock: self.process_post_calibrate_save(body)),
+            ("POST /calibrate/cancel", lambda url, body, sock: self.process_post_calibrate_cancel()),
+            ("POST /calibrate", lambda url, body, sock: self.process_post_calibrate(body)),
+            ("GET /calibrate", lambda url, body, sock: self.calibration.process_get()),
+        ], port)
 
     def load_crontab(self) -> list:
         try:

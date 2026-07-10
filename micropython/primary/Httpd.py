@@ -1,6 +1,4 @@
-from collections import OrderedDict
-
-from typing import Callable, Tuple
+from typing import Callable, List, Tuple
 
 from micropython import const
 import gc
@@ -95,9 +93,12 @@ def _process_http_get(url: str, body: bytes, sock=None) -> Tuple[int, bytes, str
 
 
 class Httpd():
-    def __init__(self, handlers: {str: Callable}, port: int = 0):
-        self.handlers = OrderedDict(handlers)
-        self.handlers["GET /"] = _process_http_get
+    def __init__(self, handlers: List[Tuple[str, Callable]], port: int = 0):
+        # handlers is an ordered list of (route, handler) pairs: MicroPython
+        # dicts are unordered and route matching uses startswith, so order
+        # matters (e.g. "POST /calibrate/save" before "POST /calibrate")
+        self.handlers = list(handlers.items() if isinstance(handlers, dict) else handlers)
+        self.handlers.append(("GET /", _process_http_get))
 
         server_socket = socket.socket()
         server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -113,7 +114,7 @@ class Httpd():
 
     def process_http_request(self, method: str, url: str, body: bytes, sock=None) -> bytes:
         handler_key = f"{method} {url}"
-        for url_prefix, handler in self.handlers.items():
+        for url_prefix, handler in self.handlers:
             if handler_key.startswith(url_prefix):
                 status, body, content_type = handler(url, body, sock)
 
