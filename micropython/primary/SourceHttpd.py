@@ -28,6 +28,7 @@ class SourceHttpd(Source):
         self.clock = clock
         self.default_provider = Provider()
         self.start_ticks = time.ticks_ms()
+        self.last_motor_position = []
 
         # Trackers for what to display
         self.current_data = None
@@ -77,6 +78,8 @@ class SourceHttpd(Source):
 
     def process_get_status(self) -> Tuple[int, bytes, str]:
         uptime_s = time.ticks_diff(time.ticks_ms(), self.start_ticks) // 1000
+        # a panicked or unknown element reports motor position -1
+        element_errors = [i for i, pos in enumerate(self.last_motor_position) if pos < 0]
         status = {
             "source": self.current_source,
             "text": self.current_text,
@@ -85,6 +88,9 @@ class SourceHttpd(Source):
             "mem_free": gc.mem_free(),
             "uptime": uptime_s,
             "wifi": self.wifi.is_connected,
+            "elements": len(self.last_motor_position),
+            "element_errors": element_errors,
+            "healthy": not element_errors,
         }
         return 200, json.dumps(status).encode('utf-8'), 'application/json'
 
@@ -164,6 +170,7 @@ class SourceHttpd(Source):
                 print("[OVERRIDE] Override expired")
 
     def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
+        self.last_motor_position = physical_motor_position
         self.wifi.connect()
         self.httpd.poll(1000 if is_stopped else 0)
 

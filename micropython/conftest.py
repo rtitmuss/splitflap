@@ -1,9 +1,14 @@
 # Make the project modules importable when running pytest from anywhere.
 # This runs after pytest has started, so the stdlib typing module is already
 # cached in sys.modules and is not shadowed by the local MicroPython stub.
+import gc
 import os
 import sys
 import time
+
+# Shim MicroPython gc.mem_free when running on CPython
+if not hasattr(gc, 'mem_free'):
+    gc.mem_free = lambda: 0
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

@@ -81,9 +81,9 @@ class Element:
         return [self.motor_position if self.panic is None else -1]
 
     def is_stopped(self) -> bool:
-        return self.panic or (self.element_delay == 0
-                              and self.motor_position == self.element_position
-                              and self.element_rotation <= 0)
+        return self.panic is not None or (self.element_delay == 0
+                                          and self.motor_position == self.element_position
+                                          and self.element_rotation <= 0)
 
     def step(self):
         if self.home_pin is None:

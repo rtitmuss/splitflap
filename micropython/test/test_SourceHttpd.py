@@ -34,6 +34,8 @@ class MockDisplay:
 
 
 class MockWifi:
+    is_connected = True
+
     def connect(self):
         pass
 
@@ -90,6 +92,24 @@ class SourceHttpdTest(unittest.TestCase):
         message, interval_ms = self.source_httpd.display_data_to_message({"format": "MESSAGE"}, [0, 0, 0])
         self.assertEqual(message, self.mock_provider.message)
         self.assertEqual(interval_ms, 60)
+
+    def test_get_status_element_errors(self):
+        import json
+        self.source_httpd.last_motor_position = [0, -1, 5]
+        status_code, body, content_type = self.source_httpd.process_get_status()
+        self.assertEqual(status_code, 200)
+        status = json.loads(body)
+        self.assertEqual(status["elements"], 3)
+        self.assertEqual(status["element_errors"], [1])
+        self.assertFalse(status["healthy"])
+
+    def test_get_status_healthy(self):
+        import json
+        self.source_httpd.last_motor_position = [0, 1, 5]
+        status_code, body, content_type = self.source_httpd.process_get_status()
+        status = json.loads(body)
+        self.assertEqual(status["element_errors"], [])
+        self.assertTrue(status["healthy"])
 
     def test_load_message_provider_error_does_not_raise(self):
         class RaisingProvider(Provider):
