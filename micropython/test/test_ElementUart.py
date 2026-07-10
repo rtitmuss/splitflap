@@ -79,6 +79,17 @@ class ElementUartTest(unittest.TestCase):
         self.assertEqual(len(self.uartMessageMock.ack), 0)
         self.assertTrue(len(self.elementUart.get_motor_position()) > 0)
 
+    def test_step_preserves_panicked_element_marker(self):
+        # a panicked downstream element reports -1; the step simulation
+        # must not count it back up or /status never sees the error
+        self.uartMessageMock.ack.append([0, False, [-1, 5]])
+        self.elementUart.set_message(Message(15, [0, 0], [10, 10]))
+
+        for _ in range(100):
+            self.elementUart.step()
+
+        self.assertEqual(self.elementUart.get_motor_position()[0], -1)
+
     def test_set_message_upstream_motor_position_unknown(self):
         self.uartMessageMock.ack.append([0, False, [-1]])
         self.elementUart.set_message(self.message)

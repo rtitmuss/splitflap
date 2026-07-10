@@ -115,6 +115,9 @@ class ElementUart:
         motor_position = self.motor_position
 
         for i in range(len(self.motor_position)):
+            if motor_position[i] < 0:
+                continue  # panicked element, preserve the -1 marker
+
             if element_delay[i] > 0:
                 element_delay[i] -= 1
             else:
