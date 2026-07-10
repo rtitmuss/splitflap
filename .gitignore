@@ -29,3 +29,6 @@ fp-info-cache
 *.xml
 *.csv
 
+
+# Wifi credentials, created by micropython/flash.sh
+micropython/secret.py

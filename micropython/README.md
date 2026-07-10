@@ -44,11 +44,9 @@ Install [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.htm
 ./flash.sh secondary [port]      # plain Pico: core files only
 ```
 
-The port defaults to auto-detect, so with one board plugged in at a time you can just run the command per board. The primary needs a `secret.py`:
+The port defaults to auto-detect, so with one board plugged in at a time you can just run the command per board.
 
-```python
-WIFI = {"SSID": "...", "PASSWORD": "..."}
-```
+When run interactively, the script guides you through anything that's missing: if there's no `secret.py` it prompts for the wifi credentials and creates it (primary only), and if the board has no `panel_config.json` it asks per motor whether it's wired reversed and writes the config to the board. Non-interactive runs skip the prompts (defaults apply, and a missing `secret.py` is an error for the primary).
 
 Note: all panels in a chain must run the same protocol version — after changes to `UartFrame.py`/`UartMessage.py`, reflash every board in the same session.
 
@@ -63,13 +61,13 @@ Hardware traits that vary between units live on the board in `panel_config.json`
 }
 ```
 
-One entry per element, in board order. Program it once per unit:
+One entry per element, in board order. `flash.sh primary`/`secondary` offer to create it interactively when the board doesn't have one; to (re)program it explicitly:
 
 ```sh
-./flash.sh config units/unit3.json [port]
+./flash.sh config my_config.json [port]
 ```
 
-A missing or invalid file falls back to safe defaults (no reversal). Keep one JSON per unit (e.g. in a `units/` directory) so the wiring of each board is recorded in the repo. See `panel_config.example.json`.
+A missing or invalid file falls back to safe defaults (no reversal). See `panel_config.example.json`.
 
 ## HTTP API and web UI
 
