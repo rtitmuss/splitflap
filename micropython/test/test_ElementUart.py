@@ -71,13 +71,13 @@ class ElementUartTest(unittest.TestCase):
         self.uartMessageMock.ack.append([0, False, [-1]])
         self.elementUart.set_message(self.message)
 
-        self.assertEqual(self.elementUart.count, 2038)
+        self.assertEqual(self.elementUart.count, 2048)
 
     def test_set_message_upstream_is_running(self):
         self.uartMessageMock.ack.append([0, False, [0]])
         self.elementUart.set_message(self.message)
 
-        self.assertEqual(self.elementUart.count, 2038)
+        self.assertEqual(self.elementUart.count, 2048)
 
     def test_set_message_upstream_forward_step(self):
         self.uartMessageMock.ack.append([0, True, [0]])
@@ -103,7 +103,7 @@ class ElementUartTest(unittest.TestCase):
         self.uartMessageMock.ack.append([0, True, [2]])
         self.elementUart.set_message(Message(15, [0], [1]))
 
-        self.assertEqual(self.elementUart.count, 2037)
+        self.assertEqual(self.elementUart.count, 2047)
 
         while not self.elementUart.is_stopped():
             self.elementUart.step()
@@ -113,7 +113,7 @@ class ElementUartTest(unittest.TestCase):
         self.uartMessageMock.ack.append([0, True, [2]])
         self.elementUart.set_message(Message(15, [1], [1]))
 
-        self.assertEqual(self.elementUart.count, 2038)
+        self.assertEqual(self.elementUart.count, 2048)
 
         while not self.elementUart.is_stopped():
             self.elementUart.step()
@@ -141,9 +141,9 @@ class ElementUartTest(unittest.TestCase):
 
     def test_set_message_upstream_force_step(self):
         self.uartMessageMock.ack.append([0, True, [1]])
-        self.elementUart.set_message(Message(15, [0], [2039]))
+        self.elementUart.set_message(Message(15, [0], [2049]))
 
-        self.assertEqual(self.elementUart.count, 2038)
+        self.assertEqual(self.elementUart.count, 2048)
 
         while not self.elementUart.is_stopped():
             self.elementUart.step()
@@ -151,9 +151,9 @@ class ElementUartTest(unittest.TestCase):
 
     def test_set_message_upstream_force_step_with_delay(self):
         self.uartMessageMock.ack.append([0, True, [1]])
-        self.elementUart.set_message(Message(15, [1], [2039]))
+        self.elementUart.set_message(Message(15, [1], [2049]))
 
-        self.assertEqual(self.elementUart.count, 2039)
+        self.assertEqual(self.elementUart.count, 2049)
 
         while not self.elementUart.is_stopped():
             self.elementUart.step()

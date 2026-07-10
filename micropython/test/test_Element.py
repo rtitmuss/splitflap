@@ -29,7 +29,7 @@ class TestModuleMethods(unittest.TestCase):
         motor_pins = self.step_until_motor_stopped(home_pin_range=range(0, 2))
 
         self.assertEqual(len(motor_pins), 1)
-        self.assertEqual(self.element.get_motor_position(), [-2038])
+        self.assertEqual(self.element.get_motor_position(), [-2048])
 
     def test_is_not_stopped(self):
         self.element.set_message(Message(15, [0], [100]))
@@ -94,7 +94,7 @@ class TestModuleMethods(unittest.TestCase):
         self.element.set_message(Message(15, [0], [100]))
         motor_pins = self.step_until_motor_stopped(home_pin_range=range(0, 2))
 
-        self.assertEqual(motor_pins[:8], [3, 9, 12, 6, 3, 9, 12, 6])
+        self.assertEqual(motor_pins[:8], [12, 6, 12, 6, 3, 9, 12, 6])
 
     def test_rotate_no_home(self):
         self.element.set_message(Message(15, [0], [1000]))

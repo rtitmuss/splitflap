@@ -1,0 +1,17 @@
+# Make the project modules importable when running pytest from anywhere.
+# This runs after pytest has started, so the stdlib typing module is already
+# cached in sys.modules and is not shadowed by the local MicroPython stub.
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# Shim MicroPython time.ticks_* functions when running on CPython
+if not hasattr(time, 'ticks_ms'):
+    time.ticks_ms = lambda: int(time.monotonic() * 1000)
+    time.ticks_us = lambda: int(time.monotonic() * 1000000)
+    time.ticks_add = lambda t, delta: t + delta
+    time.ticks_diff = lambda a, b: a - b
+    time.sleep_ms = lambda ms: time.sleep(ms / 1000)
+    time.sleep_us = lambda us: time.sleep(us / 1000000)

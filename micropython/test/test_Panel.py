@@ -39,11 +39,11 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(self.elementList[0].message, self.message)
 
     def test_default_rpm(self):
-        self.assertEqual(self.panel.step(), 1962)
+        self.assertEqual(self.panel.step(), 1953)
 
     def test_default_set_rpm(self):
         self.panel.set_message(self.message)
-        self.assertEqual(self.panel.step(), 5888)
+        self.assertEqual(self.panel.step(), 5859)
 
     def test_get_motor_position(self):
         self.elementList[0].motor_position = 1

@@ -1,3 +1,4 @@
+from typing import Dict, List, Tuple, Union
 import unittest
 
 from provider.ProviderDadJoke import ProviderDadJoke

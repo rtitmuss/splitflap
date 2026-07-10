@@ -20,12 +20,23 @@ def overload(func):
     return None
 
 
+def final(func):
+    return func
+
+
+def runtime_checkable(cls):
+    return cls
+
+
 class _AnyCall:
     def __init__(*args, **kwargs):
         pass
 
     def __call__(*args, **kwargs):
         pass
+
+    def __getitem__(self, arg):
+        return self
 
 
 _anyCall = _AnyCall()
@@ -39,7 +50,7 @@ class _SubscriptableType:
 _Subscriptable = _SubscriptableType()
 
 
-def TypeVar(type, *types):
+def TypeVar(type, *types, **kwargs):
     return None
 
 
@@ -72,6 +83,10 @@ class IO:
 
 
 class NoReturn:
+    pass
+
+
+class Protocol:
     pass
 
 

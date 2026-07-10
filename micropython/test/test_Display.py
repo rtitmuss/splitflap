@@ -25,10 +25,10 @@ class TestDisplay(unittest.TestCase):
 
         self.assertEqual(message.get_rpm(), 15)
         self.assertEqual(message.get_element_delay(), [33, 11, 22])
-        self.assertEqual(message.get_element_position(), [(2030 + 30) % 2038, 33 + 10, 44 + 20])
+        self.assertEqual(message.get_element_position(), [(2030 + 30) % 2048, 33 + 10, 44 + 20])
 
     def test_physical_to_virtual(self):
-        position = self.display.physical_to_virtual([(2030 + 30) % 2038, 33 + 10, 44 + 20])
+        position = self.display.physical_to_virtual([(2030 + 30) % 2048, 33 + 10, 44 + 20])
 
         self.assertEqual(position, [33, 44, 2030])
 

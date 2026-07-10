@@ -2,8 +2,16 @@ import unittest
 from primary.Httpd import Httpd, decode_url_encoded
 
 
-def raise_error(url, body):
+def raise_error(url, body, sock):
     raise ValueError
+
+
+class MockSocket:
+    def __init__(self):
+        self.sent = bytearray()
+
+    def sendall(self, data):
+        self.sent.extend(data)
 
 
 class HttpdTest(unittest.TestCase):
@@ -12,8 +20,8 @@ class HttpdTest(unittest.TestCase):
         self.display_post_called = False
 
         self.httpd = Httpd({
-            "GET /data": lambda url, body: setattr(self, "get_data_called", True) or (200, b'data', 'text/html'),
-            "POST /display": lambda url, body: setattr(self, "display_post_called", True) or (200, b'', 'text/html'),
+            "GET /data": lambda url, body, sock: setattr(self, "get_data_called", True) or (200, b'data', 'text/html'),
+            "POST /display": lambda url, body, sock: setattr(self, "display_post_called", True) or (200, b'', 'text/html'),
             "POST /error": raise_error,
         })
 
@@ -47,14 +55,19 @@ class HttpdTest(unittest.TestCase):
         self.assertTrue(self.display_post_called)
 
     def test_process_http_request_get_index_html(self):
-        response = self.httpd.process_http_request('GET', '/', b'')
-        self.assertTrue(response.startswith(b"HTTP/1.1 200"))
-        self.assertTrue(b"text/html" in response)
+        # static files are streamed directly to the socket
+        sock = MockSocket()
+        response = self.httpd.process_http_request('GET', '/', b'', sock)
+        self.assertIsNone(response)
+        self.assertTrue(sock.sent.startswith(b"HTTP/1.1 200"))
+        self.assertTrue(b"text/html" in sock.sent)
 
     def test_process_http_request_get_favicon_ico(self):
-        response = self.httpd.process_http_request('GET', '/favicon.ico', b'')
-        self.assertTrue(response.startswith(b"HTTP/1.1 200"))
-        self.assertTrue(b"image/vnd.microsoft.icon" in response)
+        sock = MockSocket()
+        response = self.httpd.process_http_request('GET', '/favicon.ico', b'', sock)
+        self.assertIsNone(response)
+        self.assertTrue(sock.sent.startswith(b"HTTP/1.1 200"))
+        self.assertTrue(b"image/vnd.microsoft.icon" in sock.sent)
 
     def test_process_http_request_get_data(self):
         response = self.httpd.process_http_request('GET', '/data', b'')

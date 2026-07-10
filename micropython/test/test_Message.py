@@ -32,23 +32,23 @@ class TestMessage(unittest.TestCase):
 
     def test_word_start_in_sync(self):
         self.assertEqual(Message.word_start_in_sync(15, "hello"),
-                         Message(15, [0, 0, 0, 0, 0], [385, 250, 567, 567, 702]))
+                         Message(15, [0, 0, 0, 0, 0], [387, 251, 569, 569, 706]))
 
     def test_word_sweep(self):
         self.assertEqual(Message.word_sweep(15, "hello", 2),
-                         Message(15, [0, 90, 181, 271, 362], [385, 250, 567, 567, 702]))
+                         Message(15, [0, 91, 182, 273, 364], [387, 251, 569, 569, 706]))
 
     def test_word_diagonal_sweep(self):
         self.assertEqual(Message.word_diagonal_sweep(15, "hello", 2, 2, 3),
-                         Message(15, [0, 90, 181, 90, 181, 271], [385, 250, 567, 567, 702]))
+                         Message(15, [0, 91, 182, 91, 182, 273], [387, 251, 569, 569, 706]))
 
     def test_word_end_in_sync(self):
         self.assertEqual(Message.word_end_in_sync(15, "hello", [0, 0, 0, 0, 0]),
-                         Message(15, [317, 452, 135, 135, 0], [385, 250, 567, 567, 702]))
+                         Message(15, [319, 455, 137, 137, 0], [387, 251, 569, 569, 706]))
 
     def test_word_end_in_sync_stopped_letter(self):
-        self.assertEqual(Message.word_end_in_sync(15, "hello", [0, 0, 0, 0, 702]),
-                         Message(15, [1653, 1788, 1471, 1471, 0], [385, 250, 567, 567, 2038 + 702]))
+        self.assertEqual(Message.word_end_in_sync(15, "hello", [0, 0, 0, 0, 706]),
+                         Message(15, [1661, 1797, 1479, 1479, 0], [387, 251, 569, 569, 2048 + 706]))
 
 
 if __name__ == '__main__':

@@ -1,7 +1,9 @@
+from typing import Dict, List, Tuple, Union
 import unittest
 
 from Message import Message
 from provider.Provider import Provider
+from primary.Display import Display
 
 
 class MockDisplay:

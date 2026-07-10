@@ -16,7 +16,12 @@ class Clock:
 
     def __init__(self, year: int = 1970, month: int = 1, day: int = 1, hour: int = 0, minute: int = 0, second: int = 0):
         # use time.mktime / time.localtime to handle under/overflow
-        t0 = time.mktime([year, month, day, hour, minute, second, 0, 0])  # weekday, yearday are unused
+        try:
+            # micropython: 8-tuple, weekday and yearday are unused
+            t0 = time.mktime((year, month, day, hour, minute, second, 0, 0))
+        except TypeError:
+            # cpython: 9-tuple including isdst
+            t0 = time.mktime((year, month, day, hour, minute, second, 0, 0, -1))
         t1 = time.localtime(t0)
 
         self.year = t1[0]
