@@ -6,6 +6,8 @@ import select
 import socket
 
 
+_CLIENT_TIMEOUT_S = const(2)
+
 _RESPONSE_200 = const("HTTP/1.1 200 OK\r\nContent-Type: {}\r\n\r\n")
 _RESPONSE_400 = const("HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\n\r\n")
 _RESPONSE_404 = const("HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n")
@@ -135,6 +137,8 @@ class Httpd():
         for sock, event in events:
             if sock == self.server_socket:
                 client_socket, client_address = self.server_socket.accept()
+                # a slow or stalled client must not block the stepper loop
+                client_socket.settimeout(_CLIENT_TIMEOUT_S)
                 self.select_poll.register(client_socket, select.POLLIN)
             elif event & select.POLLIN:
                 try:
