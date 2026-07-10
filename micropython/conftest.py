@@ -12,6 +12,10 @@ if not hasattr(gc, 'mem_free'):
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# on the board the firmware runs with cwd=/ next to www/ and crontab.txt;
+# run tests from the equivalent directory so relative paths resolve
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
 # Shim MicroPython time.ticks_* functions when running on CPython
 if not hasattr(time, 'ticks_ms'):
     time.ticks_ms = lambda: int(time.monotonic() * 1000)
