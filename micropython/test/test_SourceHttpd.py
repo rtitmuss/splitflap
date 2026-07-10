@@ -1,3 +1,4 @@
+import time
 import unittest
 from typing import Union, Tuple, Dict, List
 
@@ -89,6 +90,20 @@ class SourceHttpdTest(unittest.TestCase):
         message, interval_ms = self.source_httpd.display_data_to_message({"format": "MESSAGE"}, [0, 0, 0])
         self.assertEqual(message, self.mock_provider.message)
         self.assertEqual(interval_ms, 60)
+
+    def test_load_message_provider_error_does_not_raise(self):
+        class RaisingProvider(Provider):
+            def get_message(self, args, display, motor_position):
+                raise ValueError("boom")
+
+        self.source_httpd.crontab = []  # don't pick up crontab.txt from cwd
+        self.source_httpd.providers["BAD"] = RaisingProvider()
+        self.source_httpd.current_data = {"format": "BAD"}
+        self.source_httpd.scheduled_time = time.ticks_ms()
+
+        message = self.source_httpd.load_message(True, [0, 0, 0])
+        self.assertIsNone(message)
+        self.assertIsNone(self.source_httpd.current_data)
 
 
 if __name__ == '__main__':

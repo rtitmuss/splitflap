@@ -24,6 +24,11 @@ class PythonWordClockTest(unittest.TestCase):
         self.assertEqual(word, "twelve o-clock")
         self.assertIsInstance(interval_ms, int)
 
+    def test_unknown_lang_falls_back_to_en(self):
+        self.mock_now = Clock(2025, 1, 1, 0, 0)
+        word, interval_ms = self.provider.get_word({"lang": "de"}, self.display)
+        self.assertEqual(word, "twelve o-clock")
+
     def test_noon(self):
         self.mock_now = Clock(2025, 1, 1, 12, 0)
         word, interval_ms = self.provider.get_word({"lang": "en"}, self.display)

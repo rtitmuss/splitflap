@@ -30,9 +30,11 @@ class Panel:
             element.set_message(message[index:])
 
     def set_rpm(self, rpm):
-        # 1 / (15 max_rpm / 60 sec * 2038 steps)= ~1953ms
+        # clamp to 1..MAX; rpm <= 0 would divide by zero or busy-loop
+        rpm = max(1, min(Panel.MAX_28BYJ_48_RPM, rpm))
+        # 1 / (15 max_rpm / 60 sec * 2048 steps) = ~1953us
         self.step_interval_us = math.floor(
-            (1 / (min(Panel.MAX_28BYJ_48_RPM, rpm) / 60 * STEPS_PER_REVOLUTION)) * 1000000)
+            (1 / (rpm / 60 * STEPS_PER_REVOLUTION)) * 1000000)
 
     def get_motor_position(self) -> [int]:
         # return reduce(lambda x, y: x + y, map(lambda element: element.get_motor_position(), self.element_list))

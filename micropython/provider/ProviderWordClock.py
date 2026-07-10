@@ -80,6 +80,8 @@ class ProviderWordClock(Provider):
 
     def get_word(self, args: dict[str, str], display: Display) -> Tuple[str, Union[int, None]]:
         lang = args.get('lang', 'en')
+        if lang not in HOUR_STRINGS:
+            lang = 'en'
         timezone = args.get('timezone', 'UTC')
         now = self.clock_mock() if self.clock_mock else Clock.timezone(timezone).now()
 

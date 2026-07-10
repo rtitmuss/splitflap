@@ -4,12 +4,21 @@ from Message import Message, LETTERS
 from primary.Display import Display
 
 
+def parse_rpm(args: Dict[str, str], default: int = 15) -> int:
+    # args come from HTTP or crontab; never let bad input raise
+    try:
+        rpm = int(args.get('rpm', default))
+    except ValueError:
+        rpm = default
+    return max(1, rpm)
+
+
 class Provider:
     last_word = None
 
     def get_message(self, args: Dict[str, str], display: Display, motor_position: [int])\
             -> Tuple[Message, Union[int, None]]:
-        rpm = int(args.get('rpm', 15))
+        rpm = parse_rpm(args)
         order = args.get('order', None)
 
         word, interval_ms = self.get_word(args, display)

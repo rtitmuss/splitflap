@@ -187,7 +187,14 @@ class SourceHttpd(Source):
             self.load_crontab_message()
 
         if self.current_data and self.scheduled_time and time.ticks_diff(time.ticks_ms(), self.scheduled_time) >= 0:
-            message, interval = self.display_data_to_message(self.current_data, physical_motor_position)
+            try:
+                message, interval = self.display_data_to_message(self.current_data, physical_motor_position)
+            except Exception as e:
+                # never let bad provider data or a network error kill the main loop
+                print(f"[{self.current_source}] Provider error: {e}, data: {self.current_data}")
+                self.current_data = None
+                self.scheduled_time = None
+                return None
             print(f"[{self.current_source}] Data: {self.current_data}, Next in: {interval or 0}ms")
             self.scheduled_time = time.ticks_add(time.ticks_ms(), interval) if interval else None
 

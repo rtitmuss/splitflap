@@ -60,6 +60,18 @@ class MyTestCase(unittest.TestCase):
         self.assertIsInstance(message, Message)
         self.assertIsNone(interval_ms)
 
+    def test_get_message_with_invalid_rpm(self):
+        message, interval_ms = self.provider.get_message({"text": "ABC", "rpm": "abc"}, self.mock_display, [])
+        self.assertEqual(message.get_rpm(), 15)
+
+    def test_get_message_with_zero_rpm(self):
+        message, interval_ms = self.provider.get_message({"text": "ABC", "rpm": "0"}, self.mock_display, [])
+        self.assertEqual(message.get_rpm(), 1)
+
+    def test_get_message_with_negative_rpm(self):
+        message, interval_ms = self.provider.get_message({"text": "ABC", "rpm": "-5"}, self.mock_display, [])
+        self.assertEqual(message.get_rpm(), 1)
+
     def test_get_message_with_end_in_sync(self):
         message, interval_ms = self.provider.get_message({"text": "ABC", "order": "end_in_sync"}, self.mock_display, [])
         self.assertIsInstance(message, Message)
