@@ -1,5 +1,7 @@
 import array
 
+from micropython import const
+
 # crc16 from https://forum.micropython.org/viewtopic.php?t=12837&p=69890
 PRESET = const(0xFFFF)
 POLYNOMIAL = const(0xA001)  # bit reverse of 0x8005

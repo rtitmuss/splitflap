@@ -37,22 +37,25 @@ class UartMessage:
 
     def recv_message(self) -> Union[Tuple[int, Message], None]:
         frame = self.uart_frame.recv_frame()
-        if frame:
-            n = int((len(frame) - 3) / 4)
-            data = struct.unpack('!BBB' + 'hh' * n, frame)
-
-            if data[0] == _CMD_MSG:
-                seq = data[1]
-                rpm = data[2]
-                element_delay = list(data[3:3+n])
-                element_position = list(data[3+n:])
-                return seq, Message(rpm, element_delay, element_position)
-
-            if data[0] == _CMD_RST:
-                seq = data[1]
-                return seq, UartMessage.MACHINE_RESET_MESSAGE
-        else:
+        if not frame or len(frame) < 3:
             return None
+
+        if frame[0] == _CMD_MSG:
+            if (len(frame) - 3) % 4:
+                print('invalid message length:', len(frame))
+                return None
+            n = (len(frame) - 3) // 4
+            data = struct.unpack('!BBB' + 'hh' * n, frame)
+            seq = data[1]
+            rpm = data[2]
+            element_delay = list(data[3:3+n])
+            element_position = list(data[3+n:])
+            return seq, Message(rpm, element_delay, element_position)
+
+        if frame[0] == _CMD_RST:
+            return frame[1], UartMessage.MACHINE_RESET_MESSAGE
+
+        return None
 
     def send_ack(self, seq: int, is_stopped: bool, motor_position: [int]):
         n = len(motor_position)
@@ -61,14 +64,18 @@ class UartMessage:
 
     def recv_ack(self) -> Union[Tuple[int, bool, List[int]], None]:
         frame = self.uart_frame.recv_frame()
-        if frame:
-            n = int((len(frame) - 3) / 2)
-            data = struct.unpack('!BBB' + 'h' * n, frame)
-
-            if data[0] == _CMD_ACK:
-                seq = data[1]
-                is_stopped = data[2]
-                motor_position = list(data[3:])
-                return seq, is_stopped, motor_position
-        else:
+        if not frame or len(frame) < 3:
             return None
+
+        if frame[0] == _CMD_ACK:
+            if (len(frame) - 3) % 2:
+                print('invalid ack length:', len(frame))
+                return None
+            n = (len(frame) - 3) // 2
+            data = struct.unpack('!BBB' + 'h' * n, frame)
+            seq = data[1]
+            is_stopped = bool(data[2])
+            motor_position = list(data[3:])
+            return seq, is_stopped, motor_position
+
+        return None

@@ -6,6 +6,8 @@ try:
 except ImportError:
     UART = None  # Error occurs during unit test
 
+from crc16 import crc16
+
 _SYNC = const(0x7e)
 _ESC = const(0x7d)
 
@@ -43,6 +45,9 @@ class UartFrame:
         self.uart = uart
 
     def send_frame(self, frame: bytearray):
+        crc = crc16(frame)
+        frame = bytes(frame) + bytes([crc >> 8, crc & 0xff])
+
         esc_frame = [_SYNC]
         for byte in frame:
             if byte == _SYNC:
@@ -64,4 +69,12 @@ class UartFrame:
 
             frame = read_frame.send(byte)
             if frame:
-                return frame
+                if len(frame) < 2:
+                    continue  # too short to contain a crc
+
+                payload, crc = frame[:-2], (frame[-2] << 8) | frame[-1]
+                if crc16(payload) != crc:
+                    print('crc error, dropping frame')
+                    continue
+
+                return payload
