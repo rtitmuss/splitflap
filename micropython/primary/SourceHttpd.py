@@ -22,6 +22,8 @@ SOURCE_CALIBRATE = "CALIBRATE"
 # wait after a scheduled message fails before trying it again
 _ERROR_RETRY_MS = 30_000
 
+_MAX_OVERRIDE_MINUTES = 24 * 60
+
 
 class SourceHttpd(Source):
     def __init__(self, wifi: Wifi, display: Display, providers: Dict[str, Provider], clock: Clock, port: int = 0):
@@ -38,6 +40,7 @@ class SourceHttpd(Source):
         self.current_source = SOURCE_CRONTAB
         self.current_text = None
         self.scheduled_time = None
+        self.interruptible = False
 
         # Crontab
         self.last_crontab_data = None
@@ -146,6 +149,7 @@ class SourceHttpd(Source):
 
         message, interval_ms = provider.get_message(args, self.display, motor_pos)
         self.current_text = provider.last_word
+        self.interruptible = provider.interruptible
         return self.display.virtual_to_physical(message), interval_ms
 
     def load_crontab_message(self):
@@ -169,6 +173,7 @@ class SourceHttpd(Source):
             self.current_data = self.override_message
             self.scheduled_time = time.ticks_ms()
             self.override_message = None
+            self.override_expiry = None
             print("[OVERRIDE] Starting new override:", self.current_data)
 
     def end_override(self):
@@ -180,23 +185,47 @@ class SourceHttpd(Source):
         self.last_crontab_data = None
         self.override_expiry = None
 
+    def update_override_expiry(self):
+        # art and motion keep running for a set time from when they start.
+        # other messages stay for a while after each page is shown
+        provider = self.providers.get(self.current_data.get('format', ''), self.default_provider)
+        minutes = provider.override_minutes
+        try:
+            minutes = max(1, min(_MAX_OVERRIDE_MINUTES, int(self.current_data['minutes'])))
+        except (KeyError, TypeError, ValueError):
+            pass
+
+        if minutes is None:
+            self.override_expiry = time.ticks_add(time.ticks_ms(), self.override_duration_ms)
+        elif self.override_expiry is None:
+            self.override_expiry = time.ticks_add(time.ticks_ms(), minutes * 60_000)
+
     def check_override_expiry(self):
         if self.current_source == SOURCE_OVERRIDE and self.override_expiry:
             if time.ticks_diff(self.override_expiry, time.ticks_ms()) <= 0:
                 self.end_override()
                 print("[OVERRIDE] Override expired")
 
+    def poll_timeout(self) -> int:
+        # don't wait past the time of the next message
+        if self.current_source == SOURCE_CALIBRATE or not self.current_data or self.scheduled_time is None:
+            return 1000
+        return max(0, min(1000, time.ticks_diff(self.scheduled_time, time.ticks_ms())))
+
     def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
         self.last_motor_position = physical_motor_position
         self.wifi.connect()
-        self.httpd.poll(1000 if is_stopped else 0)
+        self.httpd.poll(self.poll_timeout() if is_stopped else 0)
 
         if not is_stopped:
-            return None
+            is_pending = self.override_message or self.calibration.is_pending()
+            if not (self.interruptible and is_pending):
+                return None
 
         # Calibration bypasses all other sources
         calibrate_message = self.calibration.pending_message()
         if calibrate_message:
+            self.interruptible = False
             return calibrate_message
 
         if self.current_source == SOURCE_CALIBRATE:
@@ -225,7 +254,7 @@ class SourceHttpd(Source):
             self.scheduled_time = time.ticks_add(time.ticks_ms(), interval) if interval else None
 
             if self.current_source == SOURCE_OVERRIDE:
-                self.override_expiry = time.ticks_add(time.ticks_ms(), self.override_duration_ms)
+                self.update_override_expiry()
 
             return message
 

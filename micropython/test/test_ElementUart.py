@@ -96,6 +96,22 @@ class ElementUartTest(unittest.TestCase):
 
         self.assertEqual(self.elementUart.count, 2048)
 
+    def test_set_message_counts_extra_rotations(self):
+        # one more rotation is only added if already at the target
+        for start, position, expected in ((100, 2148, 2048), (100, 2149, 1), (100, 4197, 2049)):
+            self.uartMessageMock.ack.append([0, True, [start]])
+            self.elementUart.set_message(Message(15, [0], [position]))
+            self.assertEqual(self.elementUart.count, expected)
+            while not self.elementUart.is_stopped():
+                self.elementUart.step()
+            self.assertEqual(self.elementUart.get_motor_position(), [position % 2048])
+
+    def test_set_message_long_message_while_running(self):
+        self.uartMessageMock.ack.append([0, False, [0, -1]])
+        self.elementUart.set_message(Message(15, [5000, 9000], [2048 * 3, 2048 * 9]))
+
+        self.assertEqual(self.elementUart.count, 5000 + 2048 * 3)
+
     def test_set_message_upstream_is_running(self):
         self.uartMessageMock.ack.append([0, False, [0]])
         self.elementUart.set_message(self.message)

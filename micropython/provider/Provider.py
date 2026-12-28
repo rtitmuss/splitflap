@@ -16,6 +16,13 @@ def parse_rpm(args: Dict[str, str], default: int = 15) -> int:
 class Provider:
     last_word = None
 
+    # True if a web message may replace this one while flaps are turning
+    interruptible = False
+
+    # how long to keep running when sent from the web. None shows the message
+    # once, for the usual time
+    override_minutes = None
+
     def get_message(self, args: Dict[str, str], display: Display, motor_position: [int])\
             -> Tuple[Message, Union[int, None]]:
         rpm = parse_rpm(args)

@@ -166,6 +166,66 @@ class SourceHttpdTest(unittest.TestCase):
         self.now += 1
         self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
 
+    def test_web_message_interrupts_motion(self):
+        self.source_httpd.crontab = ['* * * * * {"format": "MESSAGE"}']
+        self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+        self.source_httpd.process_post_display(b'text=foo')
+        # other messages finish first
+        self.assertIsNone(self.source_httpd.load_message(False, [0, 0, 0]))
+
+        self.source_httpd.interruptible = True
+        self.assertIsNotNone(self.source_httpd.load_message(False, [0, 0, 0]))
+        self.assertEqual(self.source_httpd.current_text, 'FOO')
+        self.assertFalse(self.source_httpd.interruptible)
+        self.source_httpd.process_post_display(b'text=bar')
+        self.assertIsNone(self.source_httpd.load_message(False, [0, 0, 0]))
+
+    def test_motion_is_not_interrupted_without_a_web_message(self):
+        self.source_httpd.interruptible = True
+        self.source_httpd.crontab = ['* * * * * {"format": "MESSAGE"}']
+        self.assertIsNone(self.source_httpd.load_message(False, [0, 0, 0]))
+
+    def test_calibration_interrupts_motion(self):
+        self.source_httpd.interruptible = True
+        self.source_httpd.process_post_calibrate(b'{"position": 5}')
+        self.assertIsNotNone(self.source_httpd.load_message(False, [0, 0, 0]))
+        self.assertFalse(self.source_httpd.interruptible)
+
+    def test_poll_does_not_wait_past_next_message(self):
+        self.use_failing_provider()
+        self.assertEqual(self.source_httpd.poll_timeout(), 1000)
+        self.source_httpd.current_data = {"text": "foo"}
+        for scheduled, expected in ((self.now + 5000, 1000), (self.now + 200, 200), (self.now - 5, 0)):
+            self.source_httpd.scheduled_time = scheduled
+            self.assertEqual(self.source_httpd.poll_timeout(), expected)
+
+    def run_override(self, body, page_ms, limit_ms):
+        # returns how long a web message lasts before the schedule returns
+        self.use_failing_provider()
+        self.mock_provider.interval_ms = page_ms
+        self.source_httpd.httpd.poll = lambda timeout: None  # don't wait
+        self.source_httpd.crontab = []
+        self.source_httpd.process_post_display(body)
+        self.source_httpd.load_message(True, [0, 0, 0])
+        start = self.now
+        while self.source_httpd.current_source == "OVERRIDE" and self.now - start < limit_ms:
+            self.now += 1000
+            self.source_httpd.load_message(True, [0, 0, 0])
+        return self.now - start
+
+    def test_web_message_lasts_30_seconds(self):
+        self.assertEqual(self.run_override(b'format=MESSAGE', None, 100_000), 30_000)
+
+    def test_art_lasts_10_minutes(self):
+        self.mock_provider.override_minutes = 10
+        self.assertEqual(self.run_override(b'format=MESSAGE', 40_000, 2_000_000), 600_000)
+
+    def test_minutes_argument(self):
+        self.mock_provider.override_minutes = 10
+        self.assertEqual(self.run_override(b'format=MESSAGE&minutes=2', 8000, 2_000_000), 120_000)
+        # each message has its own time
+        self.assertEqual(self.run_override(b'format=MESSAGE&minutes=x', 8000, 2_000_000), 600_000)
+
     def test_schedule_change_does_not_wait_for_retry(self):
         self.use_failing_provider()
         self.source_httpd.crontab = ['* * * * * {"format": "BAD"}']

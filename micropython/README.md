@@ -83,6 +83,19 @@ The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for send
 
 Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
 
+### Art and motion
+
+`ART` shows slanted bands of color, with uneven widths, that flow across the display. It uses the solid color flaps `$`, `&` and `#`, and blank for black. They are next to each other on the drum, so most changes are a single flip. New bands are made after they have moved a few times. Optional: `hold` (seconds between moves, default 40) and `rpm`.
+
+`MOTION` sounds like a stream: a few flaps are always turning, and the number swells and fades over time. The speed also varies a little between runs. Optional: `flaps` (average number turning at once, default 3) and `rpm` (average speed, default 10). A web message interrupts it straight away; a crontab change waits for the current run to end (about 1 to 2 minutes).
+
+When sent from the web, both run for 10 minutes before the schedule returns. Set `minutes` to change this; it also works for other messages, which otherwise show for 30 s.
+
+```
+* 9-11 * * * {"format": "ART"}
+* 12-13 * * * {"format": "MOTION", "flaps": 2, "rpm": 8}
+```
+
 ## Self test
 
 After flashing a panel, verify the hardware from the command line:

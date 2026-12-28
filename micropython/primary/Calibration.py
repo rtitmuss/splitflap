@@ -50,6 +50,9 @@ class Calibration:
             print(f"[CALIBRATE] Save error: {e}")
             return 500, b'', 'text/plain'
 
+    def is_pending(self) -> bool:
+        return self.message is not None
+
     def pending_message(self) -> Union[Message, None]:
         message = self.message
         self.message = None

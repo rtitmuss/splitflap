@@ -22,12 +22,17 @@ def _poll_factory(uart_message: UartMessage):
 
 def _calculate_steps(motor_position: [int], element_delay: [int], element_position: [int], element_rotation: [int]) \
         -> int:
-    return max(
-        stepper_sub(element_position[i], motor_position[i])
-        + element_rotation[i] * STEPS_PER_REVOLUTION
-        + element_delay[i]
-        for i in range(len(motor_position))
-    )
+    max_steps = 0
+    for i in range(len(motor_position)):
+        if motor_position[i] == -1:
+            continue  # panicked element, won't move
+
+        steps = stepper_sub(element_position[i], motor_position[i])
+        rotation = element_rotation[i]
+        if steps and rotation > 0:
+            rotation -= 1  # used up by the first pass of the target, see Element.step
+        max_steps = max(max_steps, element_delay[i] + steps + rotation * STEPS_PER_REVOLUTION)
+    return max_steps
 
 
 class ElementUart:
@@ -80,12 +85,11 @@ class ElementUart:
                 continue
 
             self.motor_position = motor_position
+            self.count = _calculate_steps(motor_position, self.element_delay, self.element_position,
+                                          self.element_rotation)
             if not is_stopped or any(pos < 0 for pos in motor_position):
-                # Fall back to a full rotation if exact motor position is not known
-                self.count = STEPS_PER_REVOLUTION
-            else:
-                self.count = _calculate_steps(motor_position, self.element_delay, self.element_position,
-                                              self.element_rotation)
+                # Allow at least a full rotation if exact motor position is not known
+                self.count = max(self.count, STEPS_PER_REVOLUTION)
             return
 
         # Ack lost or corrupt: the downstream panel may still have received the
