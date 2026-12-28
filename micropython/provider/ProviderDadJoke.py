@@ -1,5 +1,6 @@
 import gc
 import requests
+import time
 from micropython import const
 
 from Message import LETTERS
@@ -11,8 +12,10 @@ from provider.Provider import Provider
 _URL = const("https://icanhazdadjoke.com")
 _HEADERS = {"Accept": "text/plain",
             "User-Agent": "Splitflap (https://github.com/rtitmuss/splitflap)"}
-_REQUEST_TIMEOUT = const(10)  # seconds to wait for a response
+# the display and http server wait during requests, so limit the time spent
+_REQUEST_TIMEOUT = const(5)
 _MAX_RETRIES = const(3)
+_MAX_FETCH_MS = const(5000)  # no more retries after this
 
 
 class ProviderDadJoke(Provider):
@@ -21,6 +24,7 @@ class ProviderDadJoke(Provider):
         self.lines = []
 
     def get_dad_joke(self) -> Union[str, None]:
+        start = time.ticks_ms()
         for attempt in range(_MAX_RETRIES):
             response = None
             try:
@@ -38,6 +42,9 @@ class ProviderDadJoke(Provider):
             finally:
                 if response:
                     response.close()
+
+            if time.ticks_diff(time.ticks_ms(), start) >= _MAX_FETCH_MS:
+                break
         return None
 
     def get_word(self, args: dict[str, str], display: Display) -> Tuple[str, Union[int, None]]:

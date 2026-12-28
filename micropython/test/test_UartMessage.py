@@ -24,6 +24,12 @@ class UartMessageTest(unittest.TestCase):
         self.uart_frame = UartFrameMock(0)
         self.uart_message = UartMessage(self.uart_frame)
 
+    def test_seq_wraps_to_match_ack(self):
+        for _ in range(600):
+            seq = self.uart_message.next_seq()
+            self.uart_message.send_ack(seq, True, [1])
+            self.assertEqual(self.uart_message.recv_ack()[0], seq)
+
     def test_message(self):
         send_message = Message(15, [1, 2, 3], [7, 8, 9])
         self.uart_message.send_message(99, send_message)

@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from provider.ProviderClock import ProviderClock
@@ -80,6 +81,35 @@ class PythonClockTest(unittest.TestCase):
         result = provider._fetch_weather("59.33", "18.07")
         self.assertIsNone(result)
         self.assertEqual(mock.call_count, 3)  # 3 retries
+
+    def test_weather_failure_is_not_retried_every_minute(self):
+        mock = RequestsMock(500, "")
+        provider = ProviderClock(requests_factory=mock)
+        provider._fetch_weather("59.33", "18.07")
+        provider._fetch_weather("59.33", "18.07")
+        self.assertEqual(mock.call_count, 3)
+
+        provider.weather_failed_time -= 120_000
+        mock.status_code, mock.text = 200, WEATHER_RESPONSE
+        self.assertEqual(provider._fetch_weather("59.33", "18.07")["temperature_2m"], 22.3)
+
+    def test_weather_stops_retrying_when_slow(self):
+        now = [0]
+        real = time.ticks_ms
+        self.addCleanup(setattr, time, 'ticks_ms', real)
+        time.ticks_ms = lambda: now[0]
+
+        class SlowRequests:
+            call_count = 0
+
+            def get(self, url, timeout):
+                self.call_count += 1
+                now[0] += timeout * 1000
+                raise OSError('ETIMEDOUT')
+
+        mock = SlowRequests()
+        self.assertIsNone(ProviderClock(requests_factory=mock)._fetch_weather("59.33", "18.07"))
+        self.assertEqual(mock.call_count, 1)
 
     def test_no_weather_without_lat_lon(self):
         mock = RequestsMock(200, WEATHER_RESPONSE)

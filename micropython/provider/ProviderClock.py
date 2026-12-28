@@ -13,8 +13,11 @@ from provider.Provider import Provider
 
 _WEATHER_URL = const("https://api.open-meteo.com/v1/forecast")
 _WEATHER_PARAMS = const("&current=temperature_2m,is_day&hourly=weather_code&forecast_hours=3")
-_REQUEST_TIMEOUT = const(10)
+# the display and http server wait during requests, so limit the time spent
+_REQUEST_TIMEOUT = const(5)
 _MAX_RETRIES = const(3)
+_MAX_FETCH_MS = const(5000)  # no more retries after this
+_RETRY_MS = const(120_000)  # wait after a failure before trying again
 _CACHE_MS = const(600_000)  # 10 minutes
 
 # WMO weather codes to short descriptions
@@ -36,6 +39,7 @@ class ProviderClock(Provider):
         self.requests = requests_factory
         self.weather_cache = None
         self.weather_cache_time = None
+        self.weather_failed_time = None
 
     def _fetch_weather(self, lat: str, lon: str) -> Union[dict, None]:
         # Return cached weather if still fresh
@@ -43,6 +47,11 @@ class ProviderClock(Provider):
             if time.ticks_diff(time.ticks_ms(), self.weather_cache_time) < _CACHE_MS:
                 return self.weather_cache
 
+        if self.weather_failed_time is not None:
+            if time.ticks_diff(time.ticks_ms(), self.weather_failed_time) < _RETRY_MS:
+                return self.weather_cache
+
+        start = time.ticks_ms()
         url = f"{_WEATHER_URL}?latitude={lat}&longitude={lon}{_WEATHER_PARAMS}"
 
         for attempt in range(_MAX_RETRIES):
@@ -61,6 +70,7 @@ class ProviderClock(Provider):
                         "is_day": current.get("is_day", 1),
                     }
                     self.weather_cache_time = time.ticks_ms()
+                    self.weather_failed_time = None
                     print(f"[WEATHER] Updated: {self.weather_cache}")
                     return self.weather_cache
                 else:
@@ -71,6 +81,10 @@ class ProviderClock(Provider):
                 if response:
                     response.close()
 
+            if time.ticks_diff(time.ticks_ms(), start) >= _MAX_FETCH_MS:
+                break
+
+        self.weather_failed_time = time.ticks_ms()
         return self.weather_cache  # return stale cache on failure
 
     def _replace_weather_codes(self, text: str, weather: dict) -> str:

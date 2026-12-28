@@ -22,7 +22,8 @@ class UartMessage:
         return self.uart_frame.uart
 
     def next_seq(self) -> int:
-        self.send_seq += 1
+        # sent as a single byte, so wrap to match the seq in the ack
+        self.send_seq = (self.send_seq + 1) & 0xff
         return self.send_seq
 
     def send_message(self, seq: int, message: Message):

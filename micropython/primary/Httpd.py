@@ -4,9 +4,19 @@ from micropython import const
 import gc
 import select
 import socket
+import time
 
 
 _CLIENT_TIMEOUT_S = const(2)
+_CLIENT_IDLE_MS = const(5000)
+_REQUEST_TIMEOUT_MS = const(5000)
+_MAX_REQUEST_SIZE = const(16384)
+
+# lwip allows 5 tcp connections in total by default; leave some for outgoing
+# requests to the weather and timezone services
+_MAX_CLIENTS = const(3)
+
+_FILE_CHUNK_SIZE = const(1024)
 
 _RESPONSE_200 = const("HTTP/1.1 200 OK\r\nContent-Type: {}\r\n\r\n")
 _RESPONSE_400 = const("HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\n\r\n")
@@ -72,6 +82,13 @@ def parse_headers(header_bytes):
     return method, url, headers
 
 
+def _check_request(start: int, size: int):
+    if size > _MAX_REQUEST_SIZE:
+        raise ValueError("Request too large")
+    if time.ticks_diff(time.ticks_ms(), start) > _REQUEST_TIMEOUT_MS:
+        raise ValueError("Request too slow")
+
+
 def _process_http_get(url: str, body: bytes, sock=None) -> Tuple[int, bytes, str]:
     # strip query string and reject path traversal outside www/
     url = url.split('?', 1)[0]
@@ -84,14 +101,22 @@ def _process_http_get(url: str, body: bytes, sock=None) -> Tuple[int, bytes, str
     file_path = "www/index.html" if url == "/" else "www/" + url
 
     try:
-        with open(file_path, "rb") as file:
-            sock.sendall(_RESPONSE_200.format(content_type).encode('utf-8'))
-            sock.sendall(file.read())
-        gc.collect()
-        return None, None, None
+        file = open(file_path, "rb")
     except OSError:
         print('not found:', url)
         return 404, b'', ''
+
+    # send in small pieces: after running for a while there may be no free
+    # block of memory large enough for the whole file
+    with file:
+        sock.sendall(_RESPONSE_200.format(content_type).encode('utf-8'))
+        while True:
+            chunk = file.read(_FILE_CHUNK_SIZE)
+            if not chunk:
+                break
+            sock.sendall(chunk)
+    gc.collect()
+    return None, None, None
 
 
 class Httpd():
@@ -110,6 +135,7 @@ class Httpd():
 
         server_socket.listen(5)
         self.server_socket = server_socket
+        self.clients = []  # (socket, accepted ticks), oldest first
 
         self.select_poll = select.poll()
         self.select_poll.register(server_socket, select.POLLIN)
@@ -136,52 +162,93 @@ class Httpd():
 
         for sock, event in events:
             if sock == self.server_socket:
-                client_socket, client_address = self.server_socket.accept()
-                # a slow or stalled client must not block the stepper loop
-                client_socket.settimeout(_CLIENT_TIMEOUT_S)
-                self.select_poll.register(client_socket, select.POLLIN)
-            elif event & select.POLLIN:
-                try:
-                    request_buffer = bytearray()
-                    # Read headers
-                    while True:
-                        chunk = sock.recv(1024)
-                        if not chunk:
-                            break
-                        request_buffer.extend(chunk)
+                self._accept()
+            else:
+                # without POLLIN the client has reset the connection, and there
+                # is nothing to read
+                if event & select.POLLIN:
+                    self._handle_client(sock)
+                self._close_client(sock)
 
-                        if b'\r\n\r\n' in request_buffer:
-                            break
+        self._close_idle_clients()
 
-                    if request_buffer:
-                        header_end = request_buffer.find(b'\r\n\r\n')
-                        header_bytes = request_buffer[:header_end]
-                        method, url, headers = parse_headers(header_bytes)
+    def _accept(self):
+        client_socket = None
+        try:
+            client_socket, _ = self.server_socket.accept()
+            # a slow or stalled client must not block the stepper loop
+            client_socket.settimeout(_CLIENT_TIMEOUT_S)
+        except OSError as e:
+            # the client may already have gone, or no memory for the socket
+            print("[HTTP] accept failed:", e)
+            if client_socket:
+                client_socket.close()
+            return
 
-                        content_length = int(headers.get('content-length', '0'))
-                        body_start = header_end + 4
-                        body = request_buffer[body_start:]
+        if len(self.clients) >= _MAX_CLIENTS:
+            self._close_client(self.clients[0][0])
 
-                        # Read remaining body data if needed
-                        remaining = content_length - len(body)
-                        while remaining > 0:
-                            chunk = sock.recv(min(1024, remaining))
-                            if not chunk:
-                                break
-                            body.extend(chunk)
-                            remaining -= len(chunk)
+        self.clients.append((client_socket, time.ticks_ms()))
+        self.select_poll.register(client_socket, select.POLLIN)
 
-                        response = self.process_http_request(method, url, body, sock)
-                        if response:
-                            sock.sendall(response)
+    def _close_client(self, sock):
+        self.clients = [client for client in self.clients if client[0] is not sock]
+        try:
+            self.select_poll.unregister(sock)
+        except (OSError, KeyError):
+            pass  # already unregistered
+        sock.close()
 
-                except Exception as e:
-                    print(f"Error handling request: {e}")
-                    try:
-                        sock.sendall(_RESPONSE_500.encode('utf-8'))
-                    except:
-                        pass
+    def _close_idle_clients(self):
+        # browsers open connections in advance, and a client that drops off
+        # wifi never closes its connection
+        now = time.ticks_ms()
+        for sock, accepted in self.clients:
+            if time.ticks_diff(now, accepted) >= _CLIENT_IDLE_MS:
+                self._close_client(sock)
 
-                finally:
-                    sock.close()
-                    self.select_poll.unregister(sock)
+    def _handle_client(self, sock):
+        try:
+            start = time.ticks_ms()
+            request_buffer = bytearray()
+            # Read headers
+            while True:
+                chunk = sock.recv(1024)
+                if not chunk:
+                    break
+                request_buffer.extend(chunk)
+
+                if b'\r\n\r\n' in request_buffer:
+                    break
+                _check_request(start, len(request_buffer))
+
+            if request_buffer:
+                header_end = request_buffer.find(b'\r\n\r\n')
+                header_bytes = request_buffer[:header_end]
+                method, url, headers = parse_headers(header_bytes)
+
+                content_length = int(headers.get('content-length', '0'))
+                body_start = header_end + 4
+                body = request_buffer[body_start:]
+                _check_request(start, content_length)
+
+                # Read remaining body data if needed
+                remaining = content_length - len(body)
+                while remaining > 0:
+                    chunk = sock.recv(min(1024, remaining))
+                    if not chunk:
+                        break
+                    body.extend(chunk)
+                    remaining -= len(chunk)
+                    _check_request(start, len(body))
+
+                response = self.process_http_request(method, url, body, sock)
+                if response:
+                    sock.sendall(response)
+
+        except Exception as e:
+            print(f"Error handling request: {e}")
+            try:
+                sock.sendall(_RESPONSE_500.encode('utf-8'))
+            except Exception:
+                pass

@@ -108,6 +108,25 @@ class ClockTest(unittest.TestCase):
         utc = Clock.now()
         self.assertIsInstance(utc, Clock)
 
+    def test_timezone_failure_is_not_retried_every_minute(self):
+        real_fetch, real_data = Clock._fetch_timezone_data, Clock.timezone_data
+        calls = []
+        Clock._fetch_timezone_data = staticmethod(lambda tz: calls.append(tz))
+        Clock.timezone_data = {'Test/Zone': {'current_offset': 3600, 'last_updated': 0}}
+        try:
+            for _ in range(3):
+                # the old offset is still used
+                self.assertNotEqual(Clock.now(), Clock.timezone('Test/Zone').now())
+            self.assertEqual(len(calls), 1)
+
+            Clock.timezone_retry['Test/Zone'] = 0
+            Clock.timezone('Test/Zone')
+            self.assertEqual(len(calls), 2)
+        finally:
+            Clock._fetch_timezone_data = staticmethod(real_fetch)
+            Clock.timezone_data = real_data
+            Clock.timezone_retry.clear()
+
     def test_timezone(self):
         TimezoneClock = Clock.timezone('Europe/Stockholm')
         self.assertTrue(issubclass(TimezoneClock, Clock))

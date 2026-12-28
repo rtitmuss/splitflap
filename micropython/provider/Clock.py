@@ -7,12 +7,14 @@ _DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 _TIMEZONE_CACHE_FILE = "timezone_cache.json"
-_TIMEZONE_REQUEST_TIMEOUT = 10  # seconds
+_TIMEZONE_REQUEST_TIMEOUT = 5  # seconds, the display and http server wait for this
+_TIMEZONE_RETRY_S = 10 * 60  # wait after a failure before trying again
 _TIMEZONE_CACHE_MAX_AGE = 6 * 60 * 60  # 6 hours in seconds
 
 
 class Clock:
     timezone_data = {}
+    timezone_retry = {}
 
     def __init__(self, year: int = 1970, month: int = 1, day: int = 1, hour: int = 0, minute: int = 0, second: int = 0):
         # use time.mktime / time.localtime to handle under/overflow
@@ -114,13 +116,16 @@ class Clock:
         timezone_info = Clock.timezone_data.get(timezone)
 
         # Update cache if data is missing or too old
-        if not timezone_info or (current_time - timezone_info.get('last_updated', 0)) > _TIMEZONE_CACHE_MAX_AGE:
+        is_stale = not timezone_info or \
+            (current_time - timezone_info.get('last_updated', 0)) > _TIMEZONE_CACHE_MAX_AGE
+        if is_stale and current_time >= Clock.timezone_retry.get(timezone, 0):
             fetched_info = Clock._fetch_timezone_data(timezone)
             if fetched_info:
                 timezone_info = fetched_info
                 Clock.timezone_data[timezone] = timezone_info
                 Clock._save_timezone_cache()
             else:
+                Clock.timezone_retry[timezone] = time.time() + _TIMEZONE_RETRY_S
                 print(f"[TIMEZONE] Using stale cached data for '{timezone}'")
 
         if not timezone_info:

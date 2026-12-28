@@ -1,4 +1,6 @@
+import select
 import unittest
+
 from primary.Httpd import Httpd, decode_url_encoded
 
 
@@ -93,6 +95,125 @@ class HttpdTest(unittest.TestCase):
     def test_process_http_request_server_error(self):
         with self.assertRaises(ValueError):
             self.httpd.process_http_request('POST', '/error', b'')
+
+
+class FakePoll:
+    def __init__(self):
+        self.registered = []
+        self.events = []
+
+    def register(self, sock, flags):
+        self.registered.append(sock)
+
+    def unregister(self, sock):
+        self.registered.remove(sock)
+
+    def poll(self, timeout):
+        events, self.events = self.events, []
+        return events
+
+
+class FakeClient(MockSocket):
+    def __init__(self, chunks=()):
+        super().__init__()
+        self.chunks = list(chunks)
+        self.closed = False
+
+    def settimeout(self, timeout):
+        pass
+
+    def recv(self, size):
+        return self.chunks.pop(0) if self.chunks else b''
+
+    def close(self):
+        self.closed = True
+
+
+class FakeServer:
+    def __init__(self):
+        self.pending = []
+
+    def accept(self):
+        if not self.pending:
+            raise OSError('ECONNABORTED')
+        return self.pending.pop(0), None
+
+
+class HttpdConnectionTest(unittest.TestCase):
+    def setUp(self):
+        self.httpd = Httpd([("GET /data", lambda url, body, sock: (200, b'data', 'text/html')),
+                            ("POST /echo", lambda url, body, sock: (200, bytes(body), 'text/html'))])
+        self.httpd.server_socket.close()
+        self.server = self.httpd.server_socket = FakeServer()
+        self.poll = self.httpd.select_poll = FakePoll()
+
+    def connect(self, *chunks):
+        client = FakeClient(chunks)
+        self.server.pending.append(client)
+        self.poll.events = [(self.server, select.POLLIN)]
+        self.httpd.poll(0)
+        return client
+
+    def event(self, client, event):
+        self.poll.events = [(client, event)]
+        self.httpd.poll(0)
+
+    def assert_closed(self, client):
+        self.assertTrue(client.closed)
+        self.assertFalse(client in self.poll.registered)
+
+    def test_request(self):
+        client = self.connect(b'GET /data HTTP/1.1\r\n', b'\r\n')
+        self.event(client, select.POLLIN)
+        self.assertTrue(client.sent.endswith(b'data'))
+        self.assert_closed(client)
+        self.assertEqual(self.httpd.clients, [])
+
+    def test_request_body_in_pieces(self):
+        client = self.connect(b'POST /echo HTTP/1.1\r\nContent-Length: 6\r\n\r\nabc', b'def')
+        self.event(client, select.POLLIN)
+        self.assertTrue(client.sent.endswith(b'abcdef'))
+
+    def test_request_too_large(self):
+        client = self.connect(b'POST /echo HTTP/1.1\r\nContent-Length: 999999\r\n\r\n')
+        self.event(client, select.POLLIN)
+        self.assertTrue(client.sent.startswith(b'HTTP/1.1 500'))
+        self.assert_closed(client)
+
+    def test_idle_client_closed(self):
+        client = self.connect()
+        self.httpd.poll(0)
+        self.assertFalse(client.closed)
+        self.httpd.clients = [(client, self.httpd.clients[0][1] - 5000)]
+        self.httpd.poll(0)
+        self.assert_closed(client)
+
+    def test_reset_client_closed(self):
+        client = self.connect()
+        self.event(client, select.POLLHUP)
+        self.assert_closed(client)
+
+    def test_oldest_client_closed_when_full(self):
+        clients = [self.connect() for _ in range(4)]
+        self.assertEqual([client.closed for client in clients], [True, False, False, False])
+
+    def test_client_gone_when_accepted(self):
+        client = FakeClient()
+
+        def settimeout(timeout):
+            raise OSError('EINVAL')
+
+        client.settimeout = settimeout
+        self.server.pending.append(client)
+        self.poll.events = [(self.server, select.POLLIN)]
+        self.httpd.poll(0)
+        self.assert_closed(client)
+        self.assertEqual(self.httpd.clients, [])
+
+    def test_accept_error(self):
+        self.poll.events = [(self.server, select.POLLIN)]
+        self.httpd.poll(0)
+        self.assertEqual(self.httpd.clients, [])
 
 
 if __name__ == '__main__':
