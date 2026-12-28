@@ -16,6 +16,7 @@ class ElementGpio:
                  hall_sensor_active=0,
                  reverse_direction=False):
         self.element = Element()
+        self.hall_sensor_pin = hall_sensor
         self.hall_sensor_active = hall_sensor_active
         self.sensor_pin = Pin(hall_sensor, Pin.IN, Pin.PULL_UP)
         self.motor_pin = list(

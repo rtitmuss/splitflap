@@ -26,6 +26,14 @@ class PanelConfigTest(unittest.TestCase):
         self.assertEqual(config['reverse_direction'], [True, False, False, True])
         self.assertEqual(config['hall_sensor_active'], [1, 0, 0, 0])
 
+    def test_hall_sensor_pin(self):
+        self.assertEqual(load_panel_config(4, 'does_not_exist.json')['hall_sensor_pin'], [None] * 4)
+        # 0 is a valid pin, not a missing value
+        path = self._write({"hall_sensor_pin": [0]})
+        self.assertEqual(load_panel_config(4, path)['hall_sensor_pin'], [0, None, None, None])
+        path = self._write({"hall_sensor_pin": [True, 29, "0", 3]})
+        self.assertEqual(load_panel_config(4, path)['hall_sensor_pin'], [None, None, None, 3])
+
     def test_short_list_padded(self):
         path = self._write({"reverse_direction": [True]})
         config = load_panel_config(4, path)

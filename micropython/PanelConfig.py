@@ -6,7 +6,11 @@ import json
 #
 # Example panel_config.json:
 #   {"reverse_direction": [true, false, false, true],
-#    "hall_sensor_active": [0, 0, 0, 0]}
+#    "hall_sensor_active": [0, 0, 0, 0],
+#    "hall_sensor_pin": [null, null, null, null]}
+#
+# hall_sensor_pin is for boards where a sensor is rewired to another gpio;
+# null uses the pin from the pcb layout in Board.py.
 
 _DEFAULT_FILE = 'panel_config.json'
 
@@ -16,6 +20,15 @@ def _as_list(value, default, length):
         return [default] * length
     value = value[:length]
     return value + [default] * (length - len(value))
+
+
+def _as_gpio(value):
+    # bool is an int in python, so true would otherwise mean GP1
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 28:
+        return value
+    if value is not None:
+        print('[CONFIG] ignoring invalid hall_sensor_pin: {}'.format(value))
+    return None
 
 
 def load_panel_config(num_elements: int, filename: str = _DEFAULT_FILE) -> dict:
@@ -32,4 +45,5 @@ def load_panel_config(num_elements: int, filename: str = _DEFAULT_FILE) -> dict:
     return {
         'reverse_direction': [bool(x) for x in _as_list(data.get('reverse_direction'), False, num_elements)],
         'hall_sensor_active': [int(x) for x in _as_list(data.get('hall_sensor_active'), 0, num_elements)],
+        'hall_sensor_pin': [_as_gpio(x) for x in _as_list(data.get('hall_sensor_pin'), None, num_elements)],
     }

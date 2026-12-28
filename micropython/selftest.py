@@ -49,7 +49,7 @@ _HINTS = {
     'missed home': (
         'drum did not turn: check motor plug, driver chip, 5V supply, jammed flaps',
         'drum turned: check magnet is fitted and right way round, sensor plug and gap,',
-        '  and hall_sensor_active in panel_config.json',
+        '  and hall_sensor_active and hall_sensor_pin in panel_config.json',
         'use watch({}) to check the sensor without the motor',
     ),
     'dwell home': (
@@ -214,7 +214,8 @@ def run(only: int = None) -> bool:
     for i in _select(elements, only):
         element = elements[i]
         pins = ELEMENT_PINS[i]
-        print('element {}: sensor pin {}, motor pins {}'.format(i, pins[0], pins[1:]))
+        print('element {}: sensor pin {}, motor pins {}'.format(
+            i, element.hall_sensor_pin, pins[1:]))
         print('  sensor reads {} ({})'.format(
             element.sensor_pin.value(), 'at home' if _is_home(element) else 'not at home'))
         results[i] = _test_element(i, element)

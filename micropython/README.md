@@ -57,11 +57,12 @@ Hardware traits that vary between units live on the board in `panel_config.json`
 ```json
 {
   "reverse_direction": [false, false, true, false],
-  "hall_sensor_active": [0, 0, 0, 0]
+  "hall_sensor_active": [0, 0, 0, 0],
+  "hall_sensor_pin": [null, null, null, null]
 }
 ```
 
-One entry per element, in board order. `flash.sh primary`/`secondary` offer to create it interactively when the board doesn't have one; to (re)program it explicitly:
+One entry per element, in board order. `hall_sensor_pin` is optional, for a board where a sensor has been rewired to another GPIO; `null` uses the PCB's normal pin. If a sensor is on GP0, that board's NeoPixels are turned off, as they share the pin. `flash.sh primary`/`secondary` offer to create it interactively when the board doesn't have one; to (re)program it explicitly:
 
 ```sh
 ./flash.sh config my_config.json [port]

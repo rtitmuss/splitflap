@@ -41,6 +41,7 @@ class FakeElement:
     def __init__(self, sensor, moves=lambda steps: True, position=500, steps_per_revolution=2038):
         self.motor_pin = [FakePin() for _ in range(4)]
         self.sensor_pin = self
+        self.hall_sensor_pin = 2
         self.hall_sensor_active = 0
         self.sensor = sensor
         self.moves = moves

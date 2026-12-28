@@ -30,7 +30,7 @@ rp2040_led = Pin("LED", Pin.OUT)
 timer = Timer(period=2000, mode=Timer.PERIODIC, callback=lambda t: rp2040_led.toggle())
 
 panel_led = Pin(3, Pin.OUT, value=0)
-neopixel = InvertedNeoPixel(Pin(0), 2)
+NEOPIXEL_PIN = const(0)
 
 # uart
 UART_BAUD_RATE = const(19200)
@@ -54,7 +54,14 @@ uart_downstream = UartMessage(
              timeout=UART_CHAR_TIMEOUT_MS)))
 
 # panel and element; pin map and per-unit wiring config in Board.py
-panel = Panel(create_gpio_elements() + [ElementUart(uart_downstream)])
+gpio_elements = create_gpio_elements()
+panel = Panel(gpio_elements + [ElementUart(uart_downstream)])
+
+# some boards have a hall sensor rewired to the neopixel pin: leave the pin as
+# an input there, driving it would fight the sensor output
+neopixel = None
+if all(element.hall_sensor_pin != NEOPIXEL_PIN for element in gpio_elements):
+    neopixel = InvertedNeoPixel(Pin(NEOPIXEL_PIN), 2)
 
 
 def downstream_machine_reset():
@@ -95,8 +102,9 @@ def main_loop(source: Source):
             loop_std_deviation = math.sqrt(loop_variance)
             print("loop: {:.2f}us +/-{:.2f}; interval {}us".format(loop_average_time, loop_std_deviation, interval_us))
 
-            neopixel.fill((randint(0, 255), randint(0, 255), randint(0, 255)))
-            neopixel.write()
+            if neopixel:
+                neopixel.fill((randint(0, 255), randint(0, 255), randint(0, 255)))
+                neopixel.write()
 
             gc.collect()
             print('mem_free:', gc.mem_free())
