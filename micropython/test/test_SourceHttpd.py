@@ -128,19 +128,50 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertEqual(status["element_errors"], [])
         self.assertIsNone(status["healthy"])
 
-    def test_load_message_provider_error_does_not_raise(self):
-        class RaisingProvider(Provider):
+    def use_failing_provider(self):
+        class FlakyProvider(Provider):
+            failing = True
+
             def get_message(self, args, display, motor_position):
-                raise ValueError("boom")
+                if self.failing:
+                    raise ValueError("boom")
+                return Message(15, [0], [0]), None
 
-        self.source_httpd.crontab = []  # don't pick up crontab.txt from cwd
-        self.source_httpd.providers["BAD"] = RaisingProvider()
-        self.source_httpd.current_data = {"format": "BAD"}
-        self.source_httpd.scheduled_time = time.ticks_ms()
+        provider = FlakyProvider()
+        self.source_httpd.providers["BAD"] = provider
 
-        message = self.source_httpd.load_message(True, [0, 0, 0])
-        self.assertIsNone(message)
-        self.assertIsNone(self.source_httpd.current_data)
+        self.now = 1000
+        self.addCleanup(setattr, time, 'ticks_ms', time.ticks_ms)
+        time.ticks_ms = lambda: self.now
+        return provider
+
+    def test_schedule_resumes_after_failed_override(self):
+        self.use_failing_provider()
+        self.source_httpd.crontab = ['* * * * * {"format": "MESSAGE"}']
+        self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+
+        self.source_httpd.process_post_display(b'format=BAD')
+        self.assertIsNone(self.source_httpd.load_message(True, [0, 0, 0]))
+        self.assertEqual(self.source_httpd.current_source, "CRONTAB")
+        self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+
+    def test_failed_scheduled_message_is_retried(self):
+        provider = self.use_failing_provider()
+        self.source_httpd.crontab = ['* * * * * {"format": "BAD"}']
+        self.assertIsNone(self.source_httpd.load_message(True, [0, 0, 0]))
+
+        provider.failing = False
+        self.now += 29_999
+        self.assertIsNone(self.source_httpd.load_message(True, [0, 0, 0]))
+        self.now += 1
+        self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+
+    def test_schedule_change_does_not_wait_for_retry(self):
+        self.use_failing_provider()
+        self.source_httpd.crontab = ['* * * * * {"format": "BAD"}']
+        self.assertIsNone(self.source_httpd.load_message(True, [0, 0, 0]))
+        self.source_httpd.crontab = ['* * * * * {"format": "MESSAGE"}']
+        self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
 
 
 if __name__ == '__main__':

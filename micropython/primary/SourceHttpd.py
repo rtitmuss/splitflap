@@ -19,6 +19,9 @@ SOURCE_CRONTAB = "CRONTAB"
 SOURCE_OVERRIDE = "OVERRIDE"
 SOURCE_CALIBRATE = "CALIBRATE"
 
+# wait after a scheduled message fails before trying it again
+_ERROR_RETRY_MS = 30_000
+
 
 class SourceHttpd(Source):
     def __init__(self, wifi: Wifi, display: Display, providers: Dict[str, Provider], clock: Clock, port: int = 0):
@@ -168,15 +171,19 @@ class SourceHttpd(Source):
             self.override_message = None
             print("[OVERRIDE] Starting new override:", self.current_data)
 
+    def end_override(self):
+        # clearing last_crontab_data makes the crontab message load again
+        self.current_source = SOURCE_CRONTAB
+        self.current_data = None
+        self.current_text = None
+        self.scheduled_time = None
+        self.last_crontab_data = None
+        self.override_expiry = None
+
     def check_override_expiry(self):
         if self.current_source == SOURCE_OVERRIDE and self.override_expiry:
             if time.ticks_diff(self.override_expiry, time.ticks_ms()) <= 0:
-                self.current_source = SOURCE_CRONTAB
-                self.current_data = None
-                self.current_text = None
-                self.scheduled_time = None
-                self.last_crontab_data = None
-                self.override_expiry = None
+                self.end_override()
                 print("[OVERRIDE] Override expired")
 
     def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
@@ -209,8 +216,10 @@ class SourceHttpd(Source):
             except Exception as e:
                 # never let bad provider data or a network error kill the main loop
                 print(f"[{self.current_source}] Provider error: {e}, data: {self.current_data}")
-                self.current_data = None
-                self.scheduled_time = None
+                if self.current_source == SOURCE_OVERRIDE:
+                    self.end_override()
+                else:
+                    self.scheduled_time = time.ticks_add(time.ticks_ms(), _ERROR_RETRY_MS)
                 return None
             print(f"[{self.current_source}] Data: {self.current_data}, Next in: {interval or 0}ms")
             self.scheduled_time = time.ticks_add(time.ticks_ms(), interval) if interval else None
