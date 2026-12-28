@@ -91,7 +91,25 @@ mpremote run selftest.py
 mpremote reset            # resume normal operation
 ```
 
-It homes each element in turn (up to ~1.2 revolutions) and reports OK or the failure reason per element: `missed home` (motor not turning, or magnet/sensor never fires) or `dwell home` (sensor permanently active). Watch the drums while it runs — a motor wired in reverse but not configured as such in `panel_config.json` can pass homing while turning the wrong way.
+It turns each element for about three revolutions (around 15 s each) and reports how often the hall sensor fired, the pulse width and the measured steps per revolution. Faults come with a list of things to check:
+
+| Result | Meaning |
+| --- | --- |
+| `missed home` | Sensor didn't fire within 1.2 revolutions. The element is retried slowly, to tell a stalling motor from a dead one |
+| `dwell home` | Sensor active for more than 0.2 revolutions |
+| `stray home` | Sensor fired more than once per revolution, so letters will be wrong |
+| `lost steps` | A revolution took too many steps: friction, a loose drum or weak power |
+
+It also warns about a flickering sensor or a home position that varies, and lists the calibration offsets for which the last letter can't be reached.
+
+With the updated `selftest.py` on the board, test a single element (0-3, board order), or watch a sensor with the motors off while turning the drum by hand:
+
+```sh
+mpremote exec "import selftest; selftest.run(2)"
+mpremote exec "import selftest; selftest.watch(2)"
+```
+
+Watch the drums while the test runs: the sensor can't tell direction, so a motor wired in reverse but not configured as such in `panel_config.json` can pass while turning the wrong way.
 
 ## Element health
 
