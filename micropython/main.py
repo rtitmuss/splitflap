@@ -80,6 +80,7 @@ def main_loop(source: Source):
     loop_buffer_index = 0
 
     interval_us = 0
+    last_step_us = time.ticks_us()
     motor_position = []
 
     gc.collect()
@@ -118,14 +119,17 @@ def main_loop(source: Source):
             gc.collect()
             print('mem_free:', gc.mem_free())
 
-        interval_us = panel.step()
-
+        # Wait here, just before the step, for the time since the last one. If
+        # something above was slow then this step is late, and the next must
+        # not come early to make up for it: the motors would miss steps.
         t1_us = time.ticks_us()
         elapsed_us = time.ticks_diff(t1_us, t0_us)
-        delay_us = interval_us - elapsed_us
-
+        delay_us = interval_us - time.ticks_diff(t1_us, last_step_us)
         if delay_us > 0:
             time.sleep_us(delay_us)
+
+        last_step_us = time.ticks_us()
+        interval_us = panel.step()
 
         loop_buffer[loop_buffer_index] = elapsed_us
         loop_buffer_index = (loop_buffer_index + 1) % loop_buffer_size
