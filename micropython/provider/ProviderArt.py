@@ -1,7 +1,8 @@
 import random
 from typing import List, Union, Tuple
 
-from Message import Message
+from Message import Message, PioMessage, _MIN_SPEED, _STEPS_PER_LETTER
+from StepperMotor import stepper_sub
 from primary.Display import Display
 from provider.Provider import Provider, parse_rpm
 
@@ -29,6 +30,10 @@ _MAX_FRAMES = 9
 
 # delay between neighbouring flaps, so that changes wipe over the display
 _RIPPLE_STEPS = 130
+
+# with pio, flaps that turn further than this slow down as they arrive
+_LONG_TURN_STEPS = int(4 * _STEPS_PER_LETTER)
+_SLOW_DOWN = 3
 
 
 def _parse_hold(args: dict) -> int:
@@ -88,4 +93,9 @@ class ProviderArt(Provider):
         # wipe in the direction that the bands move
         message.element_delay = [((cols - 1 - col if self.bands.to_left else col) + row) * _RIPPLE_STEPS
                                  for row in range(rows) for col in range(cols)]
+        if self.use_pio:
+            message = PioMessage.from_message(message)
+            message.end_speed = [
+                max(_MIN_SPEED, speed // _SLOW_DOWN) if stepper_sub(target, position) > _LONG_TURN_STEPS else speed
+                for speed, target, position in zip(message.start_speed, message.element_position, motor_position)]
         return message, _parse_hold(args) * 1000

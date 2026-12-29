@@ -1,6 +1,6 @@
 import unittest
 
-from Message import LETTERS
+from Message import LETTERS, _letter_position
 from primary.Display import Display
 from provider.ProviderArt import ProviderArt, _Bands
 
@@ -78,6 +78,17 @@ class ProviderArtTest(unittest.TestCase):
             if self.provider.bands not in seen:
                 seen.append(self.provider.bands)
         self.assertTrue(4 <= len(seen) <= 8)
+
+    def test_long_turns_slow_down_with_pio(self):
+        self.provider.use_pio = True
+        self.provider.get_message({}, self.display, [0] * 24)
+        for _ in range(4):
+            before = self.provider.last_word
+            message, _ = self.provider.get_message({}, self.display, [_letter_position(c) for c in before])
+            self.assertTrue(message.is_pio)
+            self.assertEqual(message.start_speed, [150] * 24)
+            for old, new, end_speed in zip(before, self.provider.last_word, message.end_speed):
+                self.assertEqual(end_speed, 50 if old == ' ' and new == '$' else 150)
 
     def test_hold(self):
         for hold, expected in (('10', 10000), ('0', 5000), ('x', 40000), (20, 20000)):

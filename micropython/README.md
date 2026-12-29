@@ -108,7 +108,7 @@ Add `rehearse=1` to play the last two minutes and the start of the party at any 
 
 ### Art and motion
 
-`ART` shows slanted bands of color, with uneven widths, that flow across the display. It uses the solid color flaps `$`, `&` and `#`, and blank for black. They are next to each other on the drum, so most changes are a single flip. New bands are made after they have moved a few times. Optional: `hold` (seconds between moves, default 40) and `rpm`.
+`ART` shows slanted bands of color, with uneven widths, that flow across the display. It uses the solid color flaps `$`, `&` and `#`, and blank for black. They are next to each other on the drum, so most changes are a single flip. With the PIO driver, flaps that go most of the way round slow down as they arrive. New bands are made after they have moved a few times. Optional: `hold` (seconds between moves, default 40) and `rpm`.
 
 `MOTION` sounds like a stream: a few flaps are always turning, and the number swells and fades over time. The speed also varies a little between runs. Optional: `flaps` (average number turning at once, default 3) and `rpm` (average speed, default 10). A web message interrupts it straight away; a crontab change waits for the current run to end (about 1 to 2 minutes).
 
