@@ -83,6 +83,9 @@
     }
     .status-dot.on { background: #4a4; }
     .status-dot.off { background: #a44; }
+    .flap.red { background: #c22; }
+    .flap.green { background: #2a4; }
+    .flap.blue { background: #25c; }
     .flap.error {
       border-color: #a44;
       color: #a44;
@@ -398,6 +401,7 @@
     function formatMemory(bytes) {
       return Math.round(bytes / 1024) + 'KB';
     }
+    const COLOR_FLAPS = {'$': 'red', '&': 'green', '#': 'blue'};
     function renderFlaps(status) {
       const container = document.getElementById('flap-container');
       const rows = status.rows || 2;
@@ -411,9 +415,10 @@
         for (let c = 0; c < cols; c++) {
           const i = r * cols + c;
           const ch = padded[i];
-          const cls = errors.has(i) ? 'flap error' : 'flap';
+          const color = COLOR_FLAPS[ch];
+          const cls = 'flap' + (color ? ' ' + color : '') + (errors.has(i) ? ' error' : '');
           const title = errors.has(i) ? ' title="element error"' : '';
-          html += '<div class="' + cls + '"' + title + '>' + (ch === ' ' ? '&nbsp;' : ch.replace(/</g, '&lt;')) + '</div>';
+          html += '<div class="' + cls + '"' + title + '>' + (ch === ' ' || color ? '&nbsp;' : ch.replace(/</g, '&lt;')) + '</div>';
         }
         html += '</div>';
       }
