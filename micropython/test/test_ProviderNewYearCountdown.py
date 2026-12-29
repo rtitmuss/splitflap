@@ -106,6 +106,18 @@ class NewYearCountdownTest(unittest.TestCase):
                         self.assertTrue(min(starts) - (midnight - before_ms) < 300)
                         self.assertTrue(500 < midnight - max(starts) < 4000)
 
+    def test_finished_flaps_do_not_wait(self):
+        # a slow panel can still be turning flaps that should have stopped. if
+        # each tick made them wait, they would never reach their letters
+        self.now_ms = utc_ms(2026, 12, 31, 23, 59, 6)
+        self.motor_position = [_letter_position(c) for c in '  BYE 2026    23:59:06  ']
+        message, _ = self.provider.get_message({}, self.display, self.motor_position)
+        steps = run_steps(message, self.motor_position)
+        self.assertEqual(sum(1 for step in steps if step), 2)
+        for delay, step in zip(message.element_delay, steps):
+            if not step:
+                self.assertEqual(delay, 0)
+
     def play(self, start_ms, end_ms, args={}, late_ms=0):
         # (time, first flap starts, flaps stop, word, steps) for each message
         self.now_ms = start_ms

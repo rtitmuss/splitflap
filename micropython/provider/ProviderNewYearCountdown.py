@@ -172,7 +172,9 @@ def _land_at(word: str, motor_position: List[int], available_ms: int) \
         target = _letter_position(letter)
         steps = stepper_sub(target, position)
         is_possible = is_possible and steps <= available_steps
-        element_delay.append(max(0, available_steps - steps))
+        # a slow panel may still be finishing the last message. a flap that is
+        # nearly there must not wait, or it stays short with every message
+        element_delay.append(max(0, available_steps - steps) if steps else 0)
         element_position.append(target)
     return Message(_SHOW_RPM, element_delay, element_position), is_possible
 
