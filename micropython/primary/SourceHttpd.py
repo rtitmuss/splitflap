@@ -7,6 +7,7 @@ from typing import Union, Tuple, Dict, List
 from Message import Message
 from Source import Source
 from provider.Clock import Clock
+from provider import SpareMemory
 from provider.Provider import Provider
 from primary.Calibration import Calibration
 from primary.Crontab import find_matching_crontab
@@ -105,7 +106,7 @@ class SourceHttpd(Source):
             "text": self.current_text,
             "rows": self.display.rows,
             "cols": self.display.cols,
-            "mem_free": gc.mem_free(),
+            "mem_free": gc.mem_free() + SpareMemory.size(),
             "uptime": uptime_s,
             "time_ms": time.time_ns() // 1_000_000,
             "wifi": self.wifi.is_connected,
@@ -261,7 +262,10 @@ class SourceHttpd(Source):
     def load_next_message(self, physical_motor_position: [int]) -> Union[Message, None]:
         if self.current_data and self.is_message_due():
             try:
-                message, interval = self.display_data_to_message(self.current_data, physical_motor_position)
+                try:
+                    message, interval = self.display_data_to_message(self.current_data, physical_motor_position)
+                finally:
+                    SpareMemory.hold()  # in case it was needed for a request
             except Exception as e:
                 # never let bad provider data or a network error kill the main loop
                 print(f"[{self.current_source}] Provider error: {e}, data: {self.current_data}")

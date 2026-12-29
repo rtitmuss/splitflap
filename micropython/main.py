@@ -1,4 +1,9 @@
 import gc
+
+# loading the code leaves gaps in the memory. collect often until that is done,
+# so that the free memory stays in large pieces
+gc.threshold(8192)
+
 import math
 import machine
 import micropython
@@ -24,6 +29,11 @@ try:
     import network
 except ImportError:
     is_picow = False
+
+if is_picow:
+    # before the rest of the code breaks up the free memory
+    from provider import SpareMemory
+    SpareMemory.hold()
 
 # leds
 rp2040_led = Pin("LED", Pin.OUT)
@@ -75,7 +85,7 @@ _POSITION_STEPS = const(200)
 @micropython.native
 def main_loop(source: Source):
     # loop metrics
-    loop_buffer_size = 1000
+    loop_buffer_size = _POSITION_STEPS
     loop_buffer = array('i', [0] * loop_buffer_size)
     loop_buffer_index = 0
 
@@ -153,5 +163,7 @@ if is_picow:
     board_source = SourceHttpd(wifi, display, Config.providers, clock, 80)
 else:
     board_source = SourceUart(uart_upstream)
+
+gc.threshold(-1)  # don't interrupt the motors
 
 main_loop(board_source)

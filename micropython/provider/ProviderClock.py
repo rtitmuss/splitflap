@@ -1,4 +1,3 @@
-import gc
 import json
 import requests
 import time
@@ -9,6 +8,7 @@ from typing import Union, Tuple
 from Message import LETTERS
 from primary.Display import Display
 from provider.Clock import Clock
+from provider import SpareMemory
 from provider.Provider import Provider
 
 _WEATHER_URL = const("https://api.open-meteo.com/v1/forecast")
@@ -57,7 +57,7 @@ class ProviderClock(Provider):
         for attempt in range(_MAX_RETRIES):
             response = None
             try:
-                gc.collect()
+                SpareMemory.release()
                 response = self.requests.get(url, timeout=_REQUEST_TIMEOUT)
                 if response.status_code == 200:
                     data = json.loads(response.text)

@@ -1,4 +1,3 @@
-import gc
 import requests
 import time
 from micropython import const
@@ -7,6 +6,7 @@ from Message import LETTERS
 from typing import Union, Tuple, List
 
 from primary.Display import Display
+from provider import SpareMemory
 from provider.Provider import Provider
 
 _URL = const("https://icanhazdadjoke.com")
@@ -28,7 +28,7 @@ class ProviderDadJoke(Provider):
         for attempt in range(_MAX_RETRIES):
             response = None
             try:
-                gc.collect()
+                SpareMemory.release()
                 response = self.requests.get(_URL, headers=_HEADERS, timeout=_REQUEST_TIMEOUT)
                 if response.status_code == 200:
                     joke = response.text.replace('\n', ' ').strip()

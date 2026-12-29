@@ -3,6 +3,8 @@ import time
 import json
 import os
 
+from provider import SpareMemory
+
 _DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -68,6 +70,7 @@ class Clock:
         # First attempt: timeapi.io
         response = None
         try:
+            SpareMemory.release()
             response = requests.get(
                 'https://timeapi.io/api/TimeZone/zone?timeZone={}'.format(timezone),
                 timeout=_TIMEZONE_REQUEST_TIMEOUT)
@@ -89,6 +92,7 @@ class Clock:
         # Second attempt: WorldTimeAPI
         response = None
         try:
+            SpareMemory.release()
             response = requests.get(
                 'http://worldtimeapi.org/api/timezone/{}'.format(timezone),
                 timeout=_TIMEZONE_REQUEST_TIMEOUT)
