@@ -9,7 +9,8 @@ from UartMessage import UartMessage
 
 
 class SourceUart(Source):
-    def __init__(self, uart_message: UartMessage):
+    def __init__(self, uart_message: UartMessage, is_pio_ready=lambda: False):
+        self.is_pio_ready = is_pio_ready
         self.uart_message = uart_message
         self.uart = uart_message.uart()
         self.poll = select.poll()
@@ -26,5 +27,5 @@ class SourceUart(Source):
         if recv:
             seq, message = recv
             if message:
-                self.uart_message.send_ack(seq, is_stopped, motor_position)
+                self.uart_message.send_ack(seq, is_stopped, motor_position, self.is_pio_ready())
                 return message

@@ -70,6 +70,22 @@ One entry per element, in board order. `hall_sensor_pin` is optional, for a boar
 
 A missing or invalid file falls back to safe defaults (no reversal). See `panel_config.example.json`.
 
+## Motor drivers
+
+Every panel has two ways to drive its motors. The primary picks one with the type of message it sends, so all panels always use the same one:
+
+- **Original** (`ElementGpio.py`): Python times each step. All flaps turn at the same speed. This is the default.
+- **PIO** (`ElementPio.py`, `PioMotor.py`, `LetterStop.py`): the RP2040's PIO hardware times each step, so the flaps don't stutter when Python is busy. Each flap has its own speed, which can change evenly while it turns.
+
+Switch between them on the Motors tab of the web UI; the choice is stored in `settings.json` on the primary and is used from the next message. The PIO driver is only used once every panel has confirmed that its firmware supports it, which takes about five messages after a restart. Until then the original driver is used, so the panels can be flashed in any order.
+
+To check the PIO driver on one panel without installing anything:
+
+```sh
+mpremote mount . run piotest.py
+mpremote reset
+```
+
 ## HTTP API and web UI
 
 The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for sending text, editing the crontab and calibrating flap offsets. Underneath:
@@ -77,7 +93,8 @@ The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for send
 | Endpoint | Description |
 | --- | --- |
 | `POST /display` | Show a message for 30s, form-encoded: `text`, `format` (provider), `order`, `rpm`, provider args |
-| `GET /status` | JSON: current text, source, uptime, memory, wifi, per-element health (`element_errors` in display order, `healthy` is `null` until a full reading exists) |
+| `GET /status` | JSON: current text, source, uptime, memory, wifi, per-element health (`element_errors` in display order, `healthy` is `null` until a full reading exists), chosen motor `driver`, and `pio_ready` once all panels support PIO |
+| `POST /driver` | Choose the motor driver, form-encoded: `driver` is `gpio` (original) or `pio` |
 | `GET/POST /crontab` | Read/replace the crontab |
 | `GET/POST /calibrate...` | Flap offset calibration, persisted to `calibration.json` |
 

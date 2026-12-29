@@ -91,6 +91,8 @@
       color: #a44;
       background: #2a1616;
     }
+    label.driver { display: block; margin: 10px 0; font-size: 14px; }
+    #driver-info { font-size: 13px; color: #888; min-height: 1em; }
     #status-health {
       color: #a44;
       display: none;
@@ -424,6 +426,25 @@
       }
       container.innerHTML = html;
     }
+    function renderDriver(status) {
+      if (!status.driver) return;
+      document.querySelectorAll('[name=driver]').forEach(input => {
+        input.checked = input.value === status.driver;
+      });
+      document.getElementById('driver-info').textContent =
+        status.driver === 'pio' && !status.pio_ready
+          ? 'Waiting for every panel to confirm it can use this. Until then, the original driver is used.' : '';
+    }
+    function setDriver(driver) {
+      fetch('/driver', {method: 'POST', body: new URLSearchParams({driver: driver})})
+        .then(r => {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          document.getElementById('driver-info').textContent = 'Saved. Used from the next message.';
+        })
+        .catch(() => {
+          document.getElementById('driver-info').textContent = 'Could not save, please try again.';
+        });
+    }
     let statusPending = false;
     function updateStatus() {
       if (statusPending) return;
@@ -432,6 +453,7 @@
         .then(r => r.json())
         .then(status => {
           renderFlaps(status);
+          renderDriver(status);
           const dot = document.getElementById('wifi-dot');
           dot.className = 'status-dot ' + (status.wifi ? 'on' : 'off');
           document.getElementById('status-source').textContent = status.source;
@@ -590,6 +612,7 @@
       <button class="active" data-tab="display" onclick="switchTab('display')">Display</button>
       <button data-tab="crontab" onclick="switchTab('crontab')">Crontab</button>
       <button data-tab="calibrate" onclick="switchTab('calibrate')">Calibrate</button>
+      <button data-tab="motors" onclick="switchTab('motors')">Motors</button>
     </div>
     <div id="tab-display" class="tab-content active">
       <form id="form" method="post" action="/display">
@@ -640,6 +663,12 @@
         <button type="button" onclick="submitCrontabForm()">Save</button>
         <div id="crontabToast" class="toast"></div>
       </div>
+    </div>
+    <div id="tab-motors" class="tab-content">
+      <h2>Motor driver</h2>
+      <label class="driver"><input type="radio" name="driver" value="gpio" onchange="setDriver('gpio')"> Original: steps timed by Python</label>
+      <label class="driver"><input type="radio" name="driver" value="pio" onchange="setDriver('pio')"> PIO: steps timed by hardware</label>
+      <p id="driver-info"></p>
     </div>
     <div id="tab-calibrate" class="tab-content">
       <div class="calibrate-section">

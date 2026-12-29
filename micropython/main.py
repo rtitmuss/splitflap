@@ -14,7 +14,7 @@ from random import randint
 from machine import Pin, Timer, UART
 from micropython import const
 
-from Board import create_gpio_elements
+from Board import create_gpio_elements, create_pio_elements, reserve_pio_memory
 from ElementUart import ElementUart
 from InvertedNeoPixel import InvertedNeoPixel
 from Panel import Panel
@@ -34,6 +34,10 @@ if is_picow:
     # before the rest of the code breaks up the free memory
     from provider import SpareMemory
     SpareMemory.hold()
+
+    from primary.Settings import DRIVER_PIO, load_driver
+    if load_driver() == DRIVER_PIO:
+        reserve_pio_memory()
 
 # leds
 rp2040_led = Pin("LED", Pin.OUT)
@@ -65,7 +69,7 @@ uart_downstream = UartMessage(
 
 # panel and element; pin map and per-unit wiring config in Board.py
 gpio_elements = create_gpio_elements()
-panel = Panel(gpio_elements + [ElementUart(uart_downstream)])
+panel = Panel(gpio_elements + [ElementUart(uart_downstream)], create_pio_elements)
 
 # some boards have a hall sensor rewired to the neopixel pin: leave the pin as
 # an input there, driving it would fight the sensor output
@@ -80,6 +84,7 @@ def downstream_machine_reset():
     # TODO wait for ack
 
 _POSITION_STEPS = const(200)
+_PIO_POSITION_STEPS = const(10)  # 50ms
 
 
 @micropython.native
@@ -103,7 +108,8 @@ def main_loop(source: Source):
 
         # reading the positions is slow enough to delay the motors, so only do
         # it now and then while they turn
-        if is_stopped or loop_buffer_index % _POSITION_STEPS == 0 or source.needs_motor_position():
+        position_steps = _PIO_POSITION_STEPS if panel.is_pio else _POSITION_STEPS
+        if is_stopped or loop_buffer_index % position_steps == 0 or source.needs_motor_position():
             motor_position = panel.get_motor_position()
 
         message = source.load_message(is_stopped, motor_position)
@@ -160,9 +166,9 @@ if is_picow:
 
     display = Display(Config.display_order, Config.display_offsets)
     clock = Clock.timezone(Config.default_timezone)
-    board_source = SourceHttpd(wifi, display, Config.providers, clock, 80)
+    board_source = SourceHttpd(wifi, display, Config.providers, clock, 80, panel.is_pio_ready)
 else:
-    board_source = SourceUart(uart_upstream)
+    board_source = SourceUart(uart_upstream, panel.is_pio_ready)
 
 gc.threshold(-1)  # don't interrupt the motors
 

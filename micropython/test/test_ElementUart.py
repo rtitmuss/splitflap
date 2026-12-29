@@ -1,9 +1,10 @@
 from UartMessage import UartMessage
 from typing import Union, Tuple, List
 
+import time
 import unittest
 from ElementUart import ElementUart
-from Message import Message
+from Message import Message, PioMessage
 
 
 class UartMessageMock():
@@ -11,6 +12,7 @@ class UartMessageMock():
         self.seq = None
         self.message = None
         self.ack = []
+        self.is_pio_ready = False
 
     def uart(self):
         return 9876
@@ -23,8 +25,9 @@ class UartMessageMock():
         self.message = message
         self.ack.append([seq, True, message.get_element_position()])
 
-    def recv_ack(self) -> Union[Tuple[int, bool, List[int]], None]:
-        return self.ack.pop(0) if self.ack else None
+    def recv_ack(self) -> Union[Tuple[int, bool, List[int], bool], None]:
+        ack = self.ack.pop(0) if self.ack else None
+        return ack and ack + [self.is_pio_ready]
 
 
 class ElementUartTest(unittest.TestCase):
@@ -210,6 +213,61 @@ class ElementUartTest(unittest.TestCase):
         while not self.elementUart.is_stopped():
             self.elementUart.step()
         self.assertEqual(self.elementUart.get_motor_position(), [1])
+
+
+
+class ElementUartPioTest(unittest.TestCase):
+    def setUp(self):
+        self.now_ms = 1000
+        self.ticks_ms = time.ticks_ms
+        time.ticks_ms = lambda: self.now_ms
+        self.uart = UartMessageMock()
+        self.element = ElementUart(self.uart)
+
+    def tearDown(self):
+        time.ticks_ms = self.ticks_ms
+
+    def at(self, ms):
+        self.now_ms = 1000 + ms
+        self.element.step()
+        return self.element.is_stopped(), self.element.get_motor_position()
+
+    def test_tracks_by_time(self):
+        self.uart.ack.append([0, True, [0, 2000, -1]])
+        # half a turn at 15 rpm, and 512 steps at 5 rpm after 1s
+        self.element.set_message(PioMessage([0, 1000, 0], [1024, 464, 5], [150, 50, 150], [150, 50, 150]))
+        self.assertEqual(self.at(0), (False, [0, 2000, -1]))
+        self.assertEqual(self.at(1000), (False, [512, 2000, -1]))
+        self.assertEqual(self.at(2500), (False, [1024, 208, -1]))
+        self.assertEqual(self.at(3990)[0], False)
+        self.assertEqual(self.at(4000), (True, [1024, 464, -1]))
+
+    def test_speed_change(self):
+        self.uart.ack.append([0, True, [0]])
+        self.element.set_message(PioMessage([0], [2048], [50], [150]))
+        # 6s for a turn. half way in time is at 10 rpm, after 3/8 of the steps
+        self.assertEqual(self.at(3000), (False, [768]))
+        self.assertEqual(self.at(6000), (True, [0]))
+
+    def test_unknown_position(self):
+        self.uart.ack.append([0, True, [-2048]])
+        self.element.set_message(PioMessage([0], [100], [150], [150]))
+        self.assertEqual(self.at(7900), (False, [-2048]))
+        self.assertTrue(self.at(8000)[0])
+
+    def test_no_ack(self):
+        self.uart.ack.append(None)
+        self.element.set_message(PioMessage([0], [100], [150], [150]))
+        self.assertEqual(self.at(7900), (False, []))
+        self.assertTrue(self.at(8000)[0])
+
+    def test_is_pio_ready(self):
+        self.assertTrue(self.element.is_pio_ready)
+        self.element.set_message(Message(15, [0], [1]))
+        self.assertFalse(self.element.is_pio_ready)
+        self.uart.is_pio_ready = True
+        self.element.set_message(Message(15, [0], [1]))
+        self.assertTrue(self.element.is_pio_ready)
 
 
 if __name__ == '__main__':

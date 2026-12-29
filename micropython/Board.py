@@ -25,3 +25,34 @@ def create_gpio_elements() -> [ElementGpio]:
                     reverse_direction=config['reverse_direction'][i])
         for i, pins in enumerate(ELEMENT_PINS)
     ]
+
+
+_pio_buffers = None
+
+
+def reserve_pio_memory():
+    # needs one large block, which can be hard to find later on. imported here
+    # so the memory is only used if needed
+    global _pio_buffers
+    if _pio_buffers is None:
+        import gc
+        import ElementPio  # so that it is loaded early too
+        from PioMotor import PioBuffers
+        gc.collect()
+        _pio_buffers = PioBuffers(len(ELEMENT_PINS))
+
+
+def create_pio_elements(elements: list) -> list:
+    # a pio version of each gpio element. others, like ElementUart, work with
+    # both drivers
+    from ElementPio import ElementPio
+    from PioMotor import PioMotor
+
+    reserve_pio_memory()
+    config = load_panel_config(len(ELEMENT_PINS))
+    return [
+        ElementPio(PioMotor(i, _pio_buffers, ELEMENT_PINS[i][1:], element.hall_sensor_pin,
+                            element.hall_sensor_active, config['reverse_direction'][i]))
+        if isinstance(element, ElementGpio) else element
+        for i, element in enumerate(elements)
+    ]

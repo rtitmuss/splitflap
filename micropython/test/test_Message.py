@@ -1,5 +1,5 @@
 import unittest
-from Message import Message
+from Message import Message, PioMessage
 
 
 class TestMessage(unittest.TestCase):
@@ -49,6 +49,27 @@ class TestMessage(unittest.TestCase):
     def test_word_end_in_sync_stopped_letter(self):
         self.assertEqual(Message.word_end_in_sync(15, "hello", [0, 0, 0, 0, 706]),
                          Message(15, [1661, 1797, 1479, 1479, 0], [387, 251, 569, 569, 2048 + 706]))
+
+
+
+class PioMessageTest(unittest.TestCase):
+    def test_from_message(self):
+        message = PioMessage.from_message(Message(10, [0, 2048], [5, 6]))
+        self.assertEqual(message, PioMessage([0, 6000], [5, 6], [100, 100], [100, 100]))
+        self.assertEqual(message.to_message(), Message(10, [0, 2048], [5, 6]))
+
+    def test_limits_speed(self):
+        self.assertEqual(PioMessage.from_message(Message(99, [0], [5])).start_speed, [150])
+        self.assertEqual(PioMessage.from_message(Message(0, [0], [5])).start_speed, [10])
+
+    def test_slice(self):
+        message = PioMessage([1, 2], [3, 4], [50, 60], [70, 80])
+        self.assertEqual(message[1:], PioMessage([2], [4], [60], [80]))
+        self.assertFalse(message[2:])
+
+    def test_not_equal(self):
+        self.assertNotEqual(PioMessage([0], [5], [100], [100]), Message(10, [0], [5]))
+        self.assertNotEqual(Message(0, [0], [0]), PioMessage([0], [0], [10], [10]))
 
 
 if __name__ == '__main__':

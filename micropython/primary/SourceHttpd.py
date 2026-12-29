@@ -4,7 +4,7 @@ import json
 
 from typing import Union, Tuple, Dict, List
 
-from Message import Message
+from Message import Message, PioMessage
 from Source import Source
 from provider.Clock import Clock
 from provider import SpareMemory
@@ -13,6 +13,7 @@ from primary.Calibration import Calibration
 from primary.Crontab import find_matching_crontab
 from primary.Display import Display, reorder
 from primary.Httpd import Httpd, decode_url_encoded
+from primary.Settings import DRIVERS, DRIVER_PIO, load_driver, save_driver
 from primary.Wifi import Wifi
 
 
@@ -27,7 +28,8 @@ _MAX_OVERRIDE_MINUTES = 24 * 60
 
 
 class SourceHttpd(Source):
-    def __init__(self, wifi: Wifi, display: Display, providers: Dict[str, Provider], clock: Clock, port: int = 0):
+    def __init__(self, wifi: Wifi, display: Display, providers: Dict[str, Provider], clock: Clock, port: int = 0,
+                 is_pio_ready=lambda: False):
         self.wifi = wifi
         self.display = display
         self.providers = providers
@@ -35,6 +37,12 @@ class SourceHttpd(Source):
         self.default_provider = Provider()
         self.start_ticks = time.ticks_ms()
         self.last_motor_position = []
+
+        # Motor driver for all panels. pio is only used once every panel has
+        # said that it knows how
+        self.driver = load_driver()
+        self.is_panel_pio_ready = is_pio_ready
+        self.is_pio_ready = False
 
         # Trackers for what to display
         self.current_data = None
@@ -62,6 +70,7 @@ class SourceHttpd(Source):
         self.httpd = Httpd([
             ("POST /display", lambda url, body, sock: self.process_post_display(body)),
             ("GET /status", lambda url, body, sock: self.process_get_status()),
+            ("POST /driver", lambda url, body, sock: self.process_post_driver(body)),
             ("GET /crontab", lambda url, body, sock: self.process_get_crontab()),
             ("POST /crontab", lambda url, body, sock: self.process_post_crontab(body)),
             ("POST /calibrate/save", lambda url, body, sock: self.process_post_calibrate_save(body)),
@@ -113,8 +122,24 @@ class SourceHttpd(Source):
             "elements": num_elements,
             "element_errors": element_errors,
             "healthy": healthy,
+            "driver": self.driver,
+            "pio_ready": self.is_pio_ready,
         }
         return 200, json.dumps(status).encode('utf-8'), 'application/json'
+
+    def process_post_driver(self, body: bytes) -> Tuple[int, bytes, str]:
+        # used from the next message
+        driver = decode_url_encoded(body.decode('utf-8')).get('driver')
+        if driver not in DRIVERS:
+            return 400, b'unknown driver', 'text/plain'
+        try:
+            save_driver(driver)
+        except OSError as e:
+            print(f"Error writing settings: {e}")
+            return 500, b'Error writing settings', 'text/plain'
+        self.driver = driver
+        print("[HTTP] Driver:", driver)
+        return 200, b'', 'text/plain'
 
     def process_get_crontab(self) -> Tuple[int, bytes, str]:
         content = '\n'.join(self.crontab)
@@ -226,7 +251,16 @@ class SourceHttpd(Source):
     def needs_motor_position(self) -> bool:
         return self.continues and self.is_message_due()
 
-    def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
+    def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, PioMessage, None]:
+        if not self.is_pio_ready and len(physical_motor_position) == self.display.display_length():
+            self.is_pio_ready = self.is_panel_pio_ready()
+
+        message = self.load_step_message(is_stopped, physical_motor_position)
+        if message and self.driver == DRIVER_PIO and self.is_pio_ready:
+            return PioMessage.from_message(message)
+        return message
+
+    def load_step_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
         self.last_motor_position = physical_motor_position
         self.wifi.connect(is_stopped and not self.time_critical)
         self.httpd.poll(self.poll_timeout() if is_stopped else 0)

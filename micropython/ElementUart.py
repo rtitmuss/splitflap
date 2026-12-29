@@ -1,11 +1,12 @@
 import select
+import time
 
 from micropython import const
 
 from StepperMotor import STEPS_PER_REVOLUTION, stepper_sub
 from typing import Callable
 
-from Message import Message
+from Message import Message, run_ms
 from UartMessage import UartMessage
 
 
@@ -39,6 +40,23 @@ def _calculate_steps(motor_position: [int], element_delay: [int], element_positi
     return max_steps
 
 
+def _pio_steps(motor_position: int, element_position: int, rotation: int) -> int:
+    if motor_position == -1:
+        return 0  # panicked element, won't move
+    if motor_position < 0:
+        # up to a turn to find the magnet, and another to the target
+        return 2 * STEPS_PER_REVOLUTION + max(rotation - 1, 0) * STEPS_PER_REVOLUTION
+    return _run_steps(motor_position, element_position, rotation)
+
+
+def _pio_steps_done(ms: int, total_ms: int, start_speed: int, end_speed: int, steps: int) -> int:
+    # the speed changes evenly over time, see ElementPio
+    if ms >= total_ms:
+        return steps
+    average_speed = start_speed + (end_speed - start_speed) * ms / total_ms / 2
+    return int(steps * (average_speed * ms) / ((start_speed + end_speed) / 2 * total_ms))
+
+
 class ElementUart:
     def __init__(self, uart_message: UartMessage, poll_factory: Callable = _poll_factory):
         self.poll = poll_factory(uart_message)
@@ -50,6 +68,15 @@ class ElementUart:
         self.motor_position = []
         self.count = 0
         self.pending_steps = 0
+
+        # True if all the panels after this one know pio messages. also when
+        # there are none
+        self.is_pio_ready = True
+
+        # pio messages are tracked by time instead of steps
+        self.pio_message = None
+        self.start_ms = 0
+        self.duration_ms = 0
 
     def __str__(self):
         self._apply_pending_steps()
@@ -74,6 +101,7 @@ class ElementUart:
             return
 
         self.pending_steps = 0
+        self.pio_message = message if message.is_pio else None
         self.element_delay = message.get_element_delay()
         element_position = message.get_element_position()
         self.element_position = [pos % STEPS_PER_REVOLUTION for pos in element_position]
@@ -87,12 +115,17 @@ class ElementUart:
             if not recv:
                 break  # corrupt or incomplete ack
 
-            recv_seq, is_stopped, motor_position = recv
+            recv_seq, is_stopped, motor_position, is_pio_ready = recv
             if recv_seq != send_seq:
                 print('wrong seq:', recv_seq, send_seq)
                 continue
 
             self.motor_position = motor_position
+            self.is_pio_ready = is_pio_ready
+            if self.pio_message:
+                self._start_pio(motor_position)
+                return
+
             self.count = _calculate_steps(motor_position, self.element_delay, self.element_position,
                                           self.element_rotation)
             if not is_stopped or any(pos < 0 for pos in motor_position):
@@ -106,12 +139,44 @@ class ElementUart:
         # would let the next message be sent mid-motion.
         print('no ack:', send_seq)
         self.motor_position = []
+        if self.pio_message:
+            self._start_pio([-STEPS_PER_REVOLUTION] * len(message))
+            return
+
         worst_extra = 0
         for delay, rotation in zip(self.element_delay, self.element_rotation):
             worst_extra = max(worst_extra, delay + max(rotation, 0) * STEPS_PER_REVOLUTION)
         self.count = STEPS_PER_REVOLUTION + worst_extra
 
+    def _start_pio(self, motor_position: [int]):
+        message = self.pio_message
+        self.start_ms = time.ticks_ms()
+        self.duration_ms = 0
+        for i in range(min(len(message), len(motor_position))):
+            steps = _pio_steps(motor_position[i], self.element_position[i], self.element_rotation[i])
+            if steps:
+                self.duration_ms = max(self.duration_ms, message.element_delay[i]
+                                       + run_ms(steps, message.start_speed[i], message.end_speed[i]))
+        self.count = 1 if self.duration_ms else 0  # until the time is up
+
+    def _get_pio_position(self) -> [int]:
+        message = self.pio_message
+        elapsed_ms = time.ticks_diff(time.ticks_ms(), self.start_ms) if self.count else self.duration_ms
+        positions = []
+        for i, position in enumerate(self.motor_position):
+            if position >= 0 and i < len(message):
+                start_speed, end_speed = message.start_speed[i], message.end_speed[i]
+                steps = _pio_steps(position, self.element_position[i], self.element_rotation[i])
+                ms = elapsed_ms - message.element_delay[i]
+                if steps and ms > 0:
+                    done = _pio_steps_done(ms, run_ms(steps, start_speed, end_speed), start_speed, end_speed, steps)
+                    position = (position + done) % STEPS_PER_REVOLUTION
+            positions.append(position)
+        return positions
+
     def get_motor_position(self) -> [int]:
+        if self.pio_message:
+            return self._get_pio_position()
         self._apply_pending_steps()
         return self.motor_position
 
@@ -122,6 +187,10 @@ class ElementUart:
         # this runs for every motor step, so only count here. the positions
         # are worked out when they are needed
         if self.count > 0:
+            if self.pio_message:
+                if time.ticks_diff(time.ticks_ms(), self.start_ms) >= self.duration_ms:
+                    self.count = 0
+                return
             self.count -= 1
             self.pending_steps += 1
 

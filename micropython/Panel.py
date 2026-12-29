@@ -13,7 +13,16 @@ from Message import Message
 class Panel:
     MAX_28BYJ_48_RPM: int = const(15)
 
-    def __init__(self, element_list: [Element]):
+    # how often to step with the pio driver, which only has to be topped up
+    PIO_INTERVAL_US: int = const(5000)
+
+    def __init__(self, element_list: [Element], create_pio_elements=None):
+        # create_pio_elements makes a pio version of the gpio elements, when it
+        # is first needed
+        self.create_pio_elements = create_pio_elements
+        self.gpio_element_list = element_list
+        self.pio_element_list = None
+        self.is_pio = False
         self.step_interval_us = None
         self.element_list = element_list
         self.set_rpm(Panel.MAX_28BYJ_48_RPM)
@@ -25,9 +34,43 @@ class Panel:
                 .format(self.is_stopped(), '\n'.join(['  ' + line for line in state.split('\n')])))
 
     def set_message(self, message: Message):
-        self.set_rpm(message.rpm)
+        if message.is_pio != self.is_pio:
+            self._switch_driver(message.is_pio)
+        if message.is_pio and not self.is_pio:
+            message = message.to_message()
+
+        if self.is_pio:
+            self.step_interval_us = Panel.PIO_INTERVAL_US
+        else:
+            self.set_rpm(message.rpm)
+
         for index, element in enumerate(self.element_list):
             element.set_message(message[index:])
+
+    def _switch_driver(self, is_pio: bool):
+        if is_pio and self.pio_element_list is None:
+            try:
+                self.pio_element_list = self.create_pio_elements(self.gpio_element_list)
+            except Exception as e:
+                # e.g. out of memory. keep going with the other driver
+                print('pio driver failed: {}'.format(repr(e)))
+                return
+
+        for gpio, pio in zip(self.gpio_element_list, self.pio_element_list):
+            if gpio is pio:
+                continue  # panels after this one
+            if is_pio:
+                pio.take_over(gpio.element)
+            else:
+                pio.hand_back(gpio.element)
+        self.element_list = self.pio_element_list if is_pio else self.gpio_element_list
+        self.is_pio = is_pio
+        print('driver: {}'.format('pio' if is_pio else 'gpio'))
+
+    def is_pio_ready(self) -> bool:
+        # True if this panel and all after it know pio messages
+        return self.create_pio_elements is not None \
+            and all(getattr(element, 'is_pio_ready', True) for element in self.gpio_element_list)
 
     def set_rpm(self, rpm):
         # clamp to 1..MAX; rpm <= 0 would divide by zero or busy-loop

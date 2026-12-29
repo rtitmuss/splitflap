@@ -8,7 +8,7 @@
 # port defaults to the first connected board (mpremote auto-detect),
 # e.g. ./flash.sh primary /dev/cu.usbmodem2101
 #
-# per-unit files (panel_config.json, calibration.json,
+# per-unit files (panel_config.json, calibration.json, settings.json,
 # timezone_cache.json) are never overwritten by primary/secondary, so
 # unit specific wiring and calibration survive reflashing. when run
 # interactively, missing files are created with guided prompts:
@@ -151,11 +151,14 @@ selftest.py
 Board.py
 Element.py
 ElementGpio.py
+ElementPio.py
 ElementUart.py
 InvertedNeoPixel.py
+LetterStop.py
 Message.py
 Panel.py
 PanelConfig.py
+PioMotor.py
 Source.py
 SourceUart.py
 StepperMotor.py

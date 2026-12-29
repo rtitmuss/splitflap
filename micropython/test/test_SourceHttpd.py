@@ -1,9 +1,10 @@
 import json
+import os
 import time
 import unittest
 from typing import Union, Tuple, Dict, List
 
-from Message import Message
+from Message import Message, PioMessage
 from provider.Provider import Provider
 from provider.Clock import Clock
 from primary.Display import Display
@@ -274,6 +275,65 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertIsNone(self.source_httpd.load_message(True, [0, 0, 0]))
         self.source_httpd.crontab = ['* * * * * {"format": "MESSAGE"}']
         self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+
+
+
+class DriverSettingTest(unittest.TestCase):
+    def setUp(self):
+        self.assertFalse(os.path.exists('settings.json'))
+        self.is_ready = True
+        self.source = self.create()
+
+    def tearDown(self):
+        if os.path.exists('settings.json'):
+            os.remove('settings.json')
+
+    def create(self):
+        return SourceHttpd(MockWifi(), MockDisplay(), {}, MockClock(), is_pio_ready=lambda: self.is_ready)
+
+    def show(self, motor_position):
+        self.source.process_post_display(b'text=foo')
+        return self.source.load_message(True, motor_position)
+
+    def status(self):
+        status = json.loads(self.source.process_get_status()[1])
+        return status['driver'], status['pio_ready']
+
+    def test_default(self):
+        self.assertIsInstance(self.show([0, 0, 0]), Message)
+        self.assertEqual(self.status(), ('gpio', True))
+
+    def test_change_and_back(self):
+        self.assertEqual(self.source.process_post_driver(b'driver=pio')[0], 200)
+        self.assertIsInstance(self.show([0, 0, 0]), PioMessage)
+        self.assertEqual(self.status(), ('pio', True))
+        self.assertEqual(self.create().driver, 'pio')
+
+        self.assertEqual(self.source.process_post_driver(b'driver=gpio')[0], 200)
+        self.assertIsInstance(self.show([0, 0, 0]), Message)
+        self.assertEqual(self.create().driver, 'gpio')
+
+    def test_waits_for_every_panel(self):
+        self.source.process_post_driver(b'driver=pio')
+        self.assertIsInstance(self.show([0, 0]), Message)
+        self.is_ready = False
+        self.assertIsInstance(self.show([0, 0, 0]), Message)
+        self.assertEqual(self.status(), ('pio', False))
+        self.is_ready = True
+        self.assertIsInstance(self.show([0, 0, 0]), PioMessage)
+        # a lost ack doesn't change it back
+        self.assertIsInstance(self.show([]), PioMessage)
+
+    def test_unknown(self):
+        self.assertEqual(self.source.process_post_driver(b'driver=foo')[0], 400)
+        self.assertEqual(self.source.process_post_driver(b'')[0], 400)
+        self.assertEqual(self.source.driver, 'gpio')
+
+    def test_invalid_file(self):
+        for content in ('{', '[]', '{"driver": "foo"}'):
+            with open('settings.json', 'w') as f:
+                f.write(content)
+            self.assertEqual(self.create().driver, 'gpio')
 
 
 if __name__ == '__main__':
