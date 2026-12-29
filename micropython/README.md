@@ -110,7 +110,7 @@ Add `rehearse=1` to play the last two minutes and the start of the party at any 
 
 `ART` shows slanted bands of color, with uneven widths, that flow across the display. It uses the solid color flaps `$`, `&` and `#`, and blank for black. They are next to each other on the drum, so most changes are a single flip. With the PIO driver, flaps that go most of the way round slow down as they arrive. New bands are made after they have moved a few times. Optional: `hold` (seconds between moves, default 40) and `rpm`.
 
-`MOTION` sounds like a stream: a few flaps are always turning, and the number swells and fades over time. The speed also varies a little between runs. Optional: `flaps` (average number turning at once, default 3) and `rpm` (average speed, default 10). A web message interrupts it straight away; a crontab change waits for the current run to end (about 1 to 2 minutes).
+`MOTION` sounds like a stream: a few flaps are always turning, and the number swells and fades over time. With the PIO driver it comes in waves of about 15 to 30 s: flaps speed up and more join in, then they slow down until two are left, and it never stops between waves. With the original driver the speed only varies a little between runs. Optional: `flaps` (average number turning at once, default 3) and `rpm` (average speed, default 10). A web message interrupts it straight away; a crontab change waits for the current run or wave to end (up to 2 minutes, or 30 s with PIO).
 
 When sent from the web, both run for 10 minutes before the schedule returns. Set `minutes` to change this; it also works for other messages, which otherwise show for 30 s.
 

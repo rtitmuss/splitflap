@@ -292,11 +292,14 @@ class SourceHttpd(Source):
         self.httpd.poll(self.poll_timeout() if is_stopped else 0)
 
         if not is_stopped:
-            if self.needs_motor_position():
+            is_next = self.needs_motor_position()
+            if is_next and not self.interruptible:
                 return self.load_next_message(physical_motor_position)
 
+            # when interruptible, the next message is also the time to check
+            # the schedule, as the flaps may never stop
             is_pending = self.override_message or self.calibration.is_pending()
-            if not (self.interruptible and is_pending):
+            if not is_next and not (self.interruptible and is_pending):
                 return None
 
         # Calibration bypasses all other sources

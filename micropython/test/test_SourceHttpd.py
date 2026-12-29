@@ -127,6 +127,28 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertEqual(status["element_errors"], [])
         self.assertIsNone(status["healthy"])
 
+    def test_endless_motion_follows_the_schedule(self):
+        now = [0]
+        real_ticks_ms = time.ticks_ms
+        time.ticks_ms = lambda: now[0]
+        try:
+            class Endless(MockProvider):
+                interruptible = True
+                continues = True
+                override_minutes = 1
+
+            source = SourceHttpd(MockWifi(), self.mock_display, {
+                'ENDLESS': Endless(Message(1, [0] * 3, [1] * 3), 10_000)}, self.mock_clock)
+            source.crontab = ['* * * * * {"text": "foo"}']
+            source.process_post_display(b'format=ENDLESS')
+            sent = []
+            for now[0] in range(0, 65_000, 1000):
+                if source.load_message(now[0] == 0, [0, 0, 0]):
+                    sent.append((now[0], source.current_source))
+            self.assertEqual(sent, [(t, 'OVERRIDE') for t in range(0, 60_000, 10_000)] + [(60_000, 'CRONTAB')])
+        finally:
+            time.ticks_ms = real_ticks_ms
+
     def test_loading_until_the_time_is_known(self):
         source = self.source_httpd
         shown = []
