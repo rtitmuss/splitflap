@@ -85,6 +85,7 @@ def downstream_machine_reset():
 
 _POSITION_STEPS = const(200)
 _PIO_POSITION_STEPS = const(10)  # 50ms
+_PIO_GC_BYTES = const(8192)
 
 
 @micropython.native
@@ -121,6 +122,11 @@ def main_loop(source: Source):
                 machine.reset()
 
             panel.set_message(message)
+
+            # Without this, memory is only collected when it runs out, and what
+            # is still in use ends up spread out, with no large pieces between.
+            # It takes some ms, which pio motors don't notice.
+            gc.threshold(_PIO_GC_BYTES if panel.is_pio else -1)
 
             # loop metrics
             loop_average_time = sum(loop_buffer) / loop_buffer_size

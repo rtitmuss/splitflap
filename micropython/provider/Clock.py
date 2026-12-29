@@ -68,7 +68,7 @@ class Clock:
         last_updated = time.time()
 
         # First attempt: timeapi.io
-        response = None
+        response = data = None
         try:
             SpareMemory.release()
             response = requests.get(
@@ -88,9 +88,11 @@ class Clock:
         finally:
             if response:
                 response.close()
+            response = data = None
+            SpareMemory.hold()
 
         # Second attempt: WorldTimeAPI
-        response = None
+        response = data = None
         try:
             SpareMemory.release()
             response = requests.get(
@@ -108,6 +110,8 @@ class Clock:
         finally:
             if response:
                 response.close()
+            response = data = None
+            SpareMemory.hold()
 
         return None
 

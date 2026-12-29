@@ -55,7 +55,7 @@ class ProviderClock(Provider):
         url = f"{_WEATHER_URL}?latitude={lat}&longitude={lon}{_WEATHER_PARAMS}"
 
         for attempt in range(_MAX_RETRIES):
-            response = None
+            response = data = None
             try:
                 SpareMemory.release()
                 response = self.requests.get(url, timeout=_REQUEST_TIMEOUT)
@@ -80,6 +80,8 @@ class ProviderClock(Provider):
             finally:
                 if response:
                     response.close()
+                response = data = None
+                SpareMemory.hold()
 
             if time.ticks_diff(time.ticks_ms(), start) >= _MAX_FETCH_MS:
                 break

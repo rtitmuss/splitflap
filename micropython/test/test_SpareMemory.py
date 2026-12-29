@@ -27,6 +27,23 @@ class SpareMemoryTest(unittest.TestCase):
         self.assertEqual(sizes, [0, 0, 0])
         self.assertEqual(SpareMemory.size(), 32 * 1024)
 
+    def test_smaller_block_when_fragmented(self):
+        def limited(size):
+            if size > 24 * 1024:
+                raise MemoryError()
+            return bytes(size)
+
+        SpareMemory.bytearray = limited
+        try:
+            SpareMemory.hold()
+            self.assertEqual(SpareMemory.size(), 24 * 1024)
+            SpareMemory.release()
+            SpareMemory.bytearray = lambda size: limited(10 ** 6)
+            SpareMemory.hold()  # goes on without
+            self.assertEqual(SpareMemory.size(), 0)
+        finally:
+            del SpareMemory.bytearray
+
 
 if __name__ == '__main__':
     unittest.main()

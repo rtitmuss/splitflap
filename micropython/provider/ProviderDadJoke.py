@@ -42,6 +42,8 @@ class ProviderDadJoke(Provider):
             finally:
                 if response:
                     response.close()
+                response = None
+                SpareMemory.hold()
 
             if time.ticks_diff(time.ticks_ms(), start) >= _MAX_FETCH_MS:
                 break
