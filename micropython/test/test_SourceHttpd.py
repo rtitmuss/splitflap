@@ -4,7 +4,7 @@ import time
 import unittest
 from typing import Union, Tuple, Dict, List
 
-from Message import Message, PioMessage
+from Message import Message, PioMessage, _letter_position
 from provider.Provider import Provider
 from provider.Clock import Clock
 from primary.Display import Display
@@ -242,6 +242,29 @@ class SourceHttpdTest(unittest.TestCase):
         self.source_httpd.process_post_calibrate(b'{"position": 5}')
         self.assertIsNotNone(self.source_httpd.load_message(False, [0, 0, 0]))
         self.assertFalse(self.source_httpd.interruptible)
+
+    def test_calibration_is_ready_when_flaps_stop(self):
+        def is_ready():
+            return json.loads(self.source_httpd.calibration.process_get()[1])["is_ready"]
+
+        self.source_httpd.httpd.poll = lambda timeout: None  # don't wait
+        self.assertTrue(is_ready())
+        self.source_httpd.process_post_calibrate(b'{"position": 5}')
+        self.assertFalse(is_ready())  # not started yet
+        self.assertEqual(self.source_httpd.load_message(True, [0, 0, 0]).get_element_position(), [5, 5, 5])
+        self.source_httpd.load_message(False, [0, 0, 0])
+        self.assertFalse(is_ready())
+        self.source_httpd.load_message(True, [5, 5, 5])
+        self.assertTrue(is_ready())
+
+    def test_calibration_letters(self):
+        data = json.loads(self.source_httpd.calibration.process_get()[1])
+        self.assertEqual([letter["letter"] for letter in data["letters"]], ['A', 'F', 'S', '1'])
+        for letter in data["letters"]:
+            # a flap stops half a letter after it appears
+            self.assertAlmostEqual(letter["expected"] + 2048 / 45 / 2, _letter_position(letter["letter"]))
+        self.assertEqual(data["num_elements"], 3)
+        self.assertEqual(data["offsets"], [0, 0, 0])
 
     def test_poll_does_not_wait_past_next_message(self):
         self.use_failing_provider()

@@ -269,15 +269,14 @@
     .cal-step-controls button:hover {
       background-color: #444;
     }
-    .cal-step-controls input {
-      width: 80px;
+    .cal-step-controls button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    .cal-step-controls span {
+      width: 90px;
       text-align: center;
-      font-size: 16px;
-      padding: 8px;
-      border: 1px solid #444;
-      border-radius: 4px;
-      background: #333;
-      color: #e0e0e0;
+      font-size: 14px;
     }
     .cal-grid {
       display: grid;
@@ -302,6 +301,16 @@
       background: #2a3a2a;
       border-color: #4a4;
       color: #4a4;
+    }
+    .cal-cell.odd {
+      border-color: #e55;
+      color: #e55;
+    }
+    .cal-grid.waiting {
+      opacity: 0.5;
+    }
+    .cal-warning {
+      color: #e55 !important;
     }
     .cal-info {
       text-align: center;
@@ -511,88 +520,170 @@
       el.style.display = 'block';
       setTimeout(() => { el.style.display = 'none'; }, 3000);
     }
-    // Calibration
-    let calPosition = 0;
-    let calLetter = '';
-    let calExpected = 0;
-    let calNumElements = 24;
-    let calMarks = [];
+    // Calibration. The motors lose steps in very small moves, so instead of
+    // stepping slowly over a letter, this goes round and round, and stops at
+    // each letter a little further along than the round before.
+    const CAL_START = -18;  // steps from where the letter is expected
+    const CAL_STEP = 4;
+    const CAL_EARLIER = 20;
+    const CAL_MAX_SPREAD = 26;  // more than this between letters is probably a mistake
+    const CAL_READY_TRIES = 75;
+    const CAL_SETTLE_MS = 600;  // the last panels start a little later, and flaps have to fall
+    let calLetters = [];
+    let calLetter = 0;  // index in calLetters
+    let calShift = null;
+    let calFirstShift = CAL_START;
+    let calReady = false;
     let calOldOffsets = [];
+    let calMarks = [];  // for each letter, for each flap: the shift where it was tapped
+    let calRun = 0;  // so that an old move can't enable the buttons
     function calInit() {
-      fetch('/calibrate').then(r => r.json()).then(data => {
-        calLetter = data.letter;
-        calExpected = data.expected_tick_in;
-        calNumElements = data.num_elements;
-        calPosition = data.start_position;
+      return fetch('/calibrate').then(r => r.json()).then(data => {
+        calRun++;
+        calLetters = data.letters;
         calOldOffsets = data.offsets;
-        calMarks = new Array(calNumElements).fill(null);
-        document.getElementById('cal-letter').textContent = calLetter;
-        document.getElementById('cal-position').value = calPosition;
-        document.getElementById('cal-offsets').textContent = data.offsets.join(', ');
-        calRenderGrid();
-        calUpdateInfo();
-      });
-    }
-    function calStep(position) {
-      calPosition = position;
-      document.getElementById('cal-position').value = calPosition;
-      fetch('/calibrate', {
-        method: 'POST',
-        body: JSON.stringify({position: calPosition})
-      });
-    }
-    function calStepBy(delta) {
-      calStep(calPosition + delta);
-    }
-    function calJump() {
-      calStep(parseInt(document.getElementById('cal-position').value) || 0);
-    }
-    function calMark(index) {
-      if (calMarks[index] === null) {
-        calMarks[index] = calPosition;
-      } else {
-        calMarks[index] = null;
-      }
-      calRenderGrid();
-      calUpdateInfo();
-    }
-    function calRenderGrid() {
-      const grid = document.getElementById('cal-grid');
-      let html = '';
-      for (let i = 0; i < calNumElements; i++) {
-        const marked = calMarks[i] !== null;
-        const cls = marked ? 'cal-cell marked' : 'cal-cell';
-        const label = marked ? calMarks[i] : (i + 1);
-        html += '<div class="' + cls + '" onclick="calMark(' + i + ')">' + label + '</div>';
-      }
-      grid.innerHTML = html;
-    }
-    function calUpdateInfo() {
-      const count = calMarks.filter(v => v !== null).length;
-      document.getElementById('cal-count').textContent = count + ' / ' + calNumElements;
-      document.getElementById('cal-save-btn').disabled = count < calNumElements;
-    }
-    function calSave() {
-      const offsets = calMarks.map((v, i) => calOldOffsets[i] + Math.round(v - calExpected));
-      fetch('/calibrate/save', {
-        method: 'POST',
-        body: JSON.stringify(offsets)
-      }).then(r => {
-        if (r.ok) {
-          document.getElementById('cal-offsets').textContent = offsets.join(', ');
-          calMarks = new Array(calNumElements).fill(null);
-          calRenderGrid();
-          calUpdateInfo();
-        } else {
-          showToast('Error saving calibration', 'calToast');
-        }
+        calFirstShift = CAL_START;
+        calReset();
+        document.getElementById('cal-offsets').textContent = calOldOffsets.join(', ');
+        calRender();
       }).catch(e => showToast('Error: ' + e, 'calToast'));
     }
+    function calReset() {
+      calMarks = calLetters.map(() => new Array(calOldOffsets.length).fill(null));
+      calLetter = 0;
+      calShift = null;
+      calReady = false;
+    }
+    const calSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function calMove(letter, shift) {
+      const run = ++calRun;
+      calLetter = letter;
+      calShift = shift;
+      calReady = false;
+      calRender();
+      try {
+        const position = Math.round(calLetters[letter].expected) + shift;
+        const response = await fetch('/calibrate', {method: 'POST', body: JSON.stringify({position: position})});
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        for (let i = 0; i < CAL_READY_TRIES && run === calRun; i++) {
+          await calSleep(200);
+          const data = await fetch('/calibrate').then(r => r.json());
+          if (data.is_ready) {
+            await calSleep(CAL_SETTLE_MS);
+            if (run !== calRun) return;
+            calReady = true;
+            calRender();
+            return;
+          }
+        }
+        if (run === calRun) throw new Error('the flaps did not stop');
+      } catch (e) {
+        if (run !== calRun) return;
+        calReady = true;  // so that Next and Back can try again
+        calRender();
+        showToast('Error: ' + e.message, 'calToast');
+      }
+    }
+    function calStart(shift) {
+      calFirstShift = shift;
+      calReset();
+      calMove(0, shift);
+    }
+    function calIsLetterDone(letter) {
+      return calMarks[letter].every(mark => mark !== null);
+    }
+    function calNext() {
+      // letters that are done are skipped
+      let letter = calLetter, shift = calShift;
+      do {
+        letter++;
+        if (letter === calLetters.length) {
+          letter = 0;
+          shift += CAL_STEP;
+        }
+      } while (calIsLetterDone(letter));
+      calMove(letter, shift);
+    }
+    function calBack() {
+      if (calLetter > 0) {
+        calMove(calLetter - 1, calShift);
+      } else {
+        calMove(calLetters.length - 1, calShift - CAL_STEP);
+      }
+    }
+    function calMark(index) {
+      if (!calReady) return;
+      const marks = calMarks[calLetter];
+      marks[index] = marks[index] === null ? calShift : null;
+      calRender();
+    }
+    function calFlapMarks(index) {
+      return calMarks.map(marks => marks[index]);
+    }
+    function calIsDone(index) {
+      return calFlapMarks(index).every(mark => mark !== null);
+    }
+    function calIsOdd(index) {
+      const marks = calFlapMarks(index).filter(mark => mark !== null);
+      return Math.max(...marks) - Math.min(...marks) > CAL_MAX_SPREAD;
+    }
+    function calIsTooEarly(index) {
+      // already changed in the first round, so it's not known when
+      return calFlapMarks(index).includes(calFirstShift);
+    }
+    function calNewOffsets() {
+      // halfway between the earliest and the latest letter leaves the most room
+      // on both sides. flaps without a mark for every letter are not changed
+      return calOldOffsets.map((offset, i) => {
+        if (!calIsDone(i)) return offset;
+        const marks = calFlapMarks(i);
+        // it changed somewhere between the round before and the mark
+        return offset + Math.round((Math.max(...marks) + Math.min(...marks) - CAL_STEP) / 2);
+      });
+    }
+    function calRender() {
+      const isStarted = calShift !== null;
+      const marks = calMarks[calLetter];
+      const name = calLetters[calLetter].letter;
+      const indexes = marks.map((_, i) => i);
+      const early = indexes.filter(calIsTooEarly);
+      const odd = indexes.filter(i => calIsOdd(i) && !calIsTooEarly(i));
+      const done = indexes.filter(calIsDone).length;
+      const grid = document.getElementById('cal-grid');
+      grid.innerHTML = marks.map((mark, i) =>
+        '<div class="cal-cell' + (mark !== null ? ' marked' : '') + (calIsOdd(i) || calIsTooEarly(i) ? ' odd' : '')
+          + '" onclick="calMark(' + i + ')">' + (mark !== null ? name : i + 1) + '</div>').join('');
+      grid.classList.toggle('waiting', !calReady);
+      document.querySelectorAll('.cal-letter').forEach(el => { el.textContent = name; });
+      document.getElementById('cal-state').textContent = !isStarted ? 'Press Start'
+        : !calReady ? 'Moving...' : 'Round ' + ((calShift - calFirstShift) / CAL_STEP + 1) + ': ' + name;
+      document.getElementById('cal-count').textContent = marks.filter(v => v !== null).length + ' / ' + marks.length;
+      document.getElementById('cal-done').textContent = done + ' / ' + marks.length;
+      const names = list => 'Flap ' + list.map(i => i + 1).join(', ');
+      document.getElementById('cal-odd').textContent = [
+        early.length ? names(early) + ' had already changed in the first round. Press Start earlier.' : '',
+        odd.length ? names(odd) + ': the letters are too far apart, so one was probably marked at the wrong time.' : ''
+      ].join(' ');
+      document.getElementById('cal-back-btn').disabled = !calReady
+        || calLetter === 0 && calShift === calFirstShift;
+      document.getElementById('cal-next-btn').disabled = !calReady || done === marks.length;
+      document.getElementById('cal-start-btn').textContent = isStarted ? 'Start again' : 'Start';
+      document.getElementById('cal-save-btn').disabled = !done || odd.length > 0 || early.length > 0;
+      document.getElementById('cal-new').textContent = done ? calNewOffsets().join(', ') : '--';
+    }
+    function calSave() {
+      fetch('/calibrate/save', {
+        method: 'POST',
+        body: JSON.stringify(calNewOffsets())
+      }).then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return calInit();
+      }).catch(e => showToast('Error saving calibration: ' + e.message, 'calToast'));
+    }
     function calCancel() {
-      fetch('/calibrate/cancel', { method: 'POST' });
-      calMarks = new Array(calNumElements).fill(null);
-      calRenderGrid();
-      calUpdateInfo();
+      fetch('/calibrate/cancel', { method: 'POST' })
+        .then(() => calInit())
+        .catch(e => showToast('Error: ' + e.message, 'calToast'));
     }
   </script>
 </head>
@@ -674,19 +765,25 @@
       <div class="calibrate-section">
         <h2>Calibrate</h2>
         <p style="font-size:13px;color:#888;margin:0 0 10px">
-          Step all flaps until each shows '<span id="cal-letter">A</span>'.
-          Tap each flap as it appears to mark its position.
+          The flaps stop at <b>A</b>, <b>F</b>, <b>S</b> and <b>1</b>, a little further along each round.
+          Every time they stop, tap the flaps below that show the letter, and press Next.
+          A flap only has to be tapped once for each letter, and stays green.
+          Flaps that are not marked for every letter keep their old offset.
         </p>
         <div class="cal-step-controls">
-          <button onclick="calStepBy(-10)">&lt;&lt;</button>
-          <button onclick="calStepBy(-1)">&lt;</button>
-          <input type="number" id="cal-position" value="0" onchange="calJump()">
-          <button onclick="calStepBy(1)">&gt;</button>
-          <button onclick="calStepBy(10)">&gt;&gt;</button>
+          <button id="cal-back-btn" onclick="calBack()" disabled>Back</button>
+          <span id="cal-state">Press Start</span>
+          <button id="cal-next-btn" onclick="calNext()" disabled>Next</button>
         </div>
-        <div id="cal-grid" class="cal-grid"></div>
+        <div id="cal-grid" class="cal-grid waiting"></div>
         <div class="cal-info">
-          Marked: <span id="cal-count">0 / 24</span>
+          Showing '<span class="cal-letter">A</span>': <span id="cal-count">0 / 24</span>,
+          for every letter: <span id="cal-done">0 / 24</span>
+        </div>
+        <div id="cal-odd" class="cal-info cal-warning"></div>
+        <div class="cal-actions">
+          <button id="cal-start-btn" onclick="calStart(calFirstShift)">Start</button>
+          <button onclick="calStart(calFirstShift - CAL_EARLIER)">Start earlier</button>
         </div>
         <div class="cal-actions">
           <button onclick="calCancel()">Cancel</button>
@@ -694,7 +791,8 @@
         </div>
         <div id="calToast" class="toast"></div>
         <p style="font-size:12px;color:#666;margin:10px 0 0">
-          Current offsets: <span id="cal-offsets">--</span>
+          Current offsets: <span id="cal-offsets">--</span><br>
+          New offsets: <span id="cal-new">--</span>
         </p>
       </div>
     </div>

@@ -288,6 +288,7 @@ class SourceHttpd(Source):
 
     def load_step_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
         self.last_motor_position = physical_motor_position
+        self.calibration.is_stopped = is_stopped
         self.wifi.connect(is_stopped and not self.time_critical)
         self.httpd.poll(self.poll_timeout() if is_stopped else 0)
 

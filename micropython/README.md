@@ -100,6 +100,12 @@ The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for send
 
 After a restart the display shows `CLOCK LOADING` until it knows the time. Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
 
+### Calibration
+
+Each flap has an offset, so that it stops in the middle of a letter. Letters are not evenly spaced on the drum, so the Calibrate tab checks four of them (`A`, `F`, `S` and `1`) and uses the offset that leaves the most room on both sides. The flaps go round and stop at each of these letters, a little further along each round. Every time they stop, tap the flaps that show the letter, until all are green for all four letters. (The motors lose steps in very small moves, so stepping slowly over a letter doesn't show where a flap really changes.)
+
+Flaps that aren't marked for every letter keep their old offset, so a single flap can be calibrated on its own. If a flap already shows a letter in the first round, press Start earlier.
+
 ### New Year
 
 `NEW_YEAR` counts down to midnight on 31 December in the given `timezone`. In the last minute it shows the time in seconds (the last digit skips 7, 8 and 9, as it needs over 3 s to get back to 0), then in the last 10 seconds the flaps join in one by one and spin faster and faster, until they all land on the greeting at midnight. For the next 30 minutes the greeting takes turns with bands of color, and then stays for the rest of the day.
