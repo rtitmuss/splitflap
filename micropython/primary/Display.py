@@ -1,6 +1,6 @@
 from typing import List
 
-from Message import Message
+from Message import Message, PioMessage
 from StepperMotor import stepper_add_offset, stepper_sub_offset
 
 
@@ -81,7 +81,6 @@ class Display:
         return combine_lines_for_display(split_string_by_length(input_str, self.cols), self.rows, self.cols)
 
     def virtual_to_physical(self, message: Message) -> Message:
-        rpm = message.get_rpm()
         element_delay = message.get_element_delay()
         element_position = message.get_element_position()
 
@@ -91,7 +90,11 @@ class Display:
         physical_delay = reorder(element_delay, 0, self.physical_indices)
         physical_position = reorder(offset_position, 0, self.physical_indices)
 
-        return Message(rpm, physical_delay, physical_position)
+        if message.is_pio:
+            return PioMessage(physical_delay, physical_position,
+                              reorder(message.start_speed, 0, self.physical_indices),
+                              reorder(message.end_speed, 0, self.physical_indices))
+        return Message(message.get_rpm(), physical_delay, physical_position)
 
     def physical_to_virtual(self, motor_position: [int]) -> [int]:
         offset_position = reorder(motor_position, 0, self.virtual_indices)

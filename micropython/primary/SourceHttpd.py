@@ -178,6 +178,7 @@ class SourceHttpd(Source):
         provider_name = args.get('format', '')
         provider = self.providers.get(provider_name, self.default_provider)
 
+        provider.use_pio = self.use_pio()
         message, interval_ms = provider.get_message(args, self.display, motor_pos)
         self.current_text = provider.last_word
         self.interruptible = provider.interruptible
@@ -251,12 +252,15 @@ class SourceHttpd(Source):
     def needs_motor_position(self) -> bool:
         return self.continues and self.is_message_due()
 
+    def use_pio(self) -> bool:
+        return self.driver == DRIVER_PIO and self.is_pio_ready
+
     def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, PioMessage, None]:
         if not self.is_pio_ready and len(physical_motor_position) == self.display.display_length():
             self.is_pio_ready = self.is_panel_pio_ready()
 
         message = self.load_step_message(is_stopped, physical_motor_position)
-        if message and self.driver == DRIVER_PIO and self.is_pio_ready:
+        if message and not message.is_pio and self.use_pio():
             return PioMessage.from_message(message)
         return message
 

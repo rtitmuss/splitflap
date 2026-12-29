@@ -1,7 +1,8 @@
+import math
 import time
 from typing import List, Union, Tuple
 
-from Message import Message, _letter_position
+from Message import Message, PioMessage, SPEED_PER_RPM, _letter_position, run_ms
 from StepperMotor import STEPS_PER_REVOLUTION, stepper_sub
 from primary.Display import Display
 from provider.Clock import Clock
@@ -88,6 +89,25 @@ def _ms_for(steps: int, rpm: int) -> int:
     return max(0, steps) * (_NOMINAL_STEP_US // rpm + _STEP_OVERHEAD_US) // 1000
 
 
+def _add_turns(targets: List[int], motor_position: List[int], max_steps: int) -> List[int]:
+    # as many turns as there is time for
+    element_steps = []
+    for target, position in zip(targets, motor_position):
+        steps = stepper_sub(target, position)
+        while steps + STEPS_PER_REVOLUTION <= max_steps:
+            steps += STEPS_PER_REVOLUTION
+        element_steps.append(steps)
+    return element_steps
+
+
+def _position_after(target: int, steps: int) -> int:
+    # the first pass of the target uses up a rotation, if not already there
+    rotations = steps // STEPS_PER_REVOLUTION
+    if rotations and steps % STEPS_PER_REVOLUTION:
+        rotations += 1
+    return target + rotations * STEPS_PER_REVOLUTION
+
+
 class _Drumroll:
     # Flaps join in one by one and stop together. All of them have the same
     # number of steps left once they are turning, so the speed can change
@@ -101,13 +121,7 @@ class _Drumroll:
         stage_ms = (available_ms - stages * _CHANGE_MS) // stages
         max_steps = sum(_steps_in(stage_ms, rpm) for rpm in _DRUMROLL_RPM)
 
-        # as many turns as there is time for
-        self.steps = []
-        for target, position in zip(self.targets, motor_position):
-            steps = stepper_sub(target, position)
-            while steps + STEPS_PER_REVOLUTION <= max_steps:
-                steps += STEPS_PER_REVOLUTION
-            self.steps.append(steps)
+        self.steps = _add_turns(self.targets, motor_position, max_steps)
         self.steps_left = max(self.steps)
         self.motor_position = motor_position
 
@@ -145,19 +159,31 @@ class _Drumroll:
         element_position = []
         for target, steps in zip(self.targets, self.steps):
             element_delay.append(max(0, self.steps_left - steps))
-            # the first pass of the target uses up a rotation, if not already
-            # there
-            steps = min(steps, self.steps_left)
-            rotations = steps // STEPS_PER_REVOLUTION
-            if rotations and steps % STEPS_PER_REVOLUTION:
-                rotations += 1
-            element_position.append(target + rotations * STEPS_PER_REVOLUTION)
+            element_position.append(_position_after(target, min(steps, self.steps_left)))
 
         rpm = _DRUMROLL_RPM[self.stage]
         stage_ms = self._stage_ms(available_ms)
         self.stage += 1
         return Message(rpm, element_delay, element_position), stage_ms + _CHANGE_MS, \
             self.stage < len(_DRUMROLL_RPM)
+
+
+def _pio_drumroll(word: str, motor_position: List[int], available_ms: int) -> PioMessage:
+    # The same in one message, with a speed that changes evenly. Flaps that
+    # join in later start at the speed that the others have by then.
+    first, last = _DRUMROLL_RPM[0] * SPEED_PER_RPM, _DRUMROLL_RPM[-1] * SPEED_PER_RPM
+    total_ms = available_ms - _SEND_MS
+    max_steps = total_ms * STEPS_PER_REVOLUTION * (first + last) // (2 * 60_000 * SPEED_PER_RPM)
+
+    targets = [_letter_position(letter) for letter in word]
+    element_steps = _add_turns(targets, motor_position, max_steps)
+    # the square of the speed changes evenly with the steps
+    start_speed = [round(math.sqrt(last ** 2 - (last ** 2 - first ** 2) * steps / max_steps))
+                   for steps in element_steps]
+    element_delay = [max(0, total_ms - run_ms(steps, speed, last))
+                     for steps, speed in zip(element_steps, start_speed)]
+    element_position = [_position_after(target, steps) for target, steps in zip(targets, element_steps)]
+    return PioMessage(element_delay, element_position, start_speed, [last] * len(word))
 
 
 def _land_at(word: str, motor_position: List[int], available_ms: int) \
@@ -253,6 +279,8 @@ class ProviderNewYearCountdown(Provider):
         available_ms = _MINUTE_MS - now_ms
         self.last_word = word
         self._log(now_ms)
+        if self.use_pio and self.drumroll is None and available_ms >= _DRUMROLL_MIN_MS:
+            return _pio_drumroll(word, motor_position, available_ms), available_ms + _SETTLE_MS
         if self.drumroll is None and available_ms >= _DRUMROLL_MIN_MS:
             self.drumroll = _Drumroll(word, motor_position, available_ms)
         if self.drumroll:

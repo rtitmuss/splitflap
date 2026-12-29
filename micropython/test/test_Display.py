@@ -1,5 +1,5 @@
 import unittest
-from Message import Message
+from Message import Message, PioMessage
 from primary.Display import Display, ljust, split_string_by_length, combine_lines_for_display
 
 
@@ -26,6 +26,12 @@ class TestDisplay(unittest.TestCase):
         self.assertEqual(message.get_rpm(), 15)
         self.assertEqual(message.get_element_delay(), [33, 11, 22])
         self.assertEqual(message.get_element_position(), [(2030 + 30) % 2048, 33 + 10, 44 + 20])
+
+    def test_pio_virtual_to_physical(self):
+        message = self.display.virtual_to_physical(
+            PioMessage([11, 22, 33], [33, 44, 2030], [50, 60, 70], [80, 90, 100]))
+        self.assertEqual(message, PioMessage([33, 11, 22], [(2030 + 30) % 2048, 33 + 10, 44 + 20],
+                                             [70, 50, 60], [100, 80, 90]))
 
     def test_physical_to_virtual(self):
         position = self.display.physical_to_virtual([(2030 + 30) % 2048, 33 + 10, 44 + 20])

@@ -2,7 +2,7 @@ import calendar
 import time
 import unittest
 
-from Message import LETTERS, _letter_position
+from Message import LETTERS, _letter_position, run_ms
 from StepperMotor import STEPS_PER_REVOLUTION
 from primary.Display import Display
 from provider.Clock import Clock
@@ -105,6 +105,28 @@ class NewYearCountdownTest(unittest.TestCase):
                         # it builds up from a few flaps to all of them
                         self.assertTrue(min(starts) - (midnight - before_ms) < 300)
                         self.assertTrue(500 < midnight - max(starts) < 4000)
+
+    def test_pio_drumroll(self):
+        midnight = utc_ms(2027, 1, 1)
+        self.provider.use_pio = True
+        for word in ('  BYE 2026    23:59:50  ', ' ' * 24, ' HAPPY  NEW  YEAR  2027 ', 'ABCDEFGHIJKLMNOPQRSTUVWX'):
+            for before_ms in (9780, 9000, 7600):
+                self.motor_position = [_letter_position(c) for c in word]
+                self.now_ms = midnight - before_ms
+                message, interval_ms = self.provider.get_message({}, self.display, self.motor_position)
+                self.assertTrue(message.is_pio)
+                self.assertFalse(self.provider.continues)
+                self.assertTrue(before_ms <= interval_ms < before_ms + 500)
+                self.assertEqual([p % STEPS_PER_REVOLUTION for p in message.element_position],
+                                 [_letter_position(c) for c in ' HAPPY  NEW  YEAR  2027 '])
+                total_ms = before_ms - _SEND_MS
+                for delay, steps, start, end in zip(message.element_delay, run_steps(message, self.motor_position),
+                                                    message.start_speed, message.end_speed):
+                    self.assertTrue(steps > 0)
+                    self.assertTrue(abs(delay + run_ms(steps, start, end) - total_ms) <= 30)
+                    # everything that turns has the same speed
+                    self.assertTrue(abs(start - (50 + 100 * delay / total_ms)) <= 1)
+                    self.assertEqual(end, 150)
 
     def test_finished_flaps_do_not_wait(self):
         # a slow panel can still be turning flaps that should have stopped. if

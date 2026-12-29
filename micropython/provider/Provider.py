@@ -30,6 +30,9 @@ class Provider:
     # True while a late message would be noticed, to put off slow work
     time_critical = False
 
+    # set to True before get_message if the panels can play a PioMessage
+    use_pio = False
+
     def get_message(self, args: Dict[str, str], display: Display, motor_position: [int])\
             -> Tuple[Message, Union[int, None]]:
         rpm = parse_rpm(args)

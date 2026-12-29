@@ -313,6 +313,19 @@ class DriverSettingTest(unittest.TestCase):
         self.assertIsInstance(self.show([0, 0, 0]), Message)
         self.assertEqual(self.create().driver, 'gpio')
 
+    def test_provider_message_with_speeds(self):
+        pio_message = PioMessage([0] * 3, [1] * 3, [50] * 3, [150] * 3)
+
+        class PioProvider(MockProvider):
+            def get_message(self, args, display, motor_position):
+                return (pio_message if self.use_pio else Message(5, [0] * 3, [1] * 3)), None
+
+        self.source.providers = {'PIO': PioProvider(None, None)}
+        for driver, expected in ((b'driver=gpio', Message(5, [0] * 3, [1] * 3)), (b'driver=pio', pio_message)):
+            self.source.process_post_driver(driver)
+            self.source.process_post_display(b'format=PIO')
+            self.assertEqual(self.source.load_message(True, [0, 0, 0]), expected)
+
     def test_waits_for_every_panel(self):
         self.source.process_post_driver(b'driver=pio')
         self.assertIsInstance(self.show([0, 0]), Message)
