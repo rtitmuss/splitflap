@@ -6,6 +6,10 @@
 # weekday: 0-6 (0=Sunday, 6=Saturday)
 # command: JSON string with display parameters
 
+# new year countdown, midnight show and greeting
+* 7-23 31 12 * {"format": "NEW_YEAR", "timezone": "Europe/Stockholm"}
+* * 1 1 * {"format": "NEW_YEAR", "timezone": "Europe/Stockholm"}
+
 * 8-14 20 6 * {"text": "glad       midsummar"}
 
 * 22-06 * * * {"text": "GOOD NIGHT         %H:%M", "format": "CLOCK", "timezone": "Europe/Stockholm", "rpm": 8}

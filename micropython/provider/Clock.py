@@ -108,7 +108,7 @@ class Clock:
         return None
 
     @staticmethod
-    def timezone(timezone: str):
+    def _timezone_info(timezone: str, refresh: bool = True):
         if not Clock.timezone_data:
             Clock._load_timezone_cache()
 
@@ -118,6 +118,8 @@ class Clock:
         # Update cache if data is missing or too old
         is_stale = not timezone_info or \
             (current_time - timezone_info.get('last_updated', 0)) > _TIMEZONE_CACHE_MAX_AGE
+        if timezone_info and not refresh:
+            is_stale = False
         if is_stale and current_time >= Clock.timezone_retry.get(timezone, 0):
             fetched_info = Clock._fetch_timezone_data(timezone)
             if fetched_info:
@@ -128,6 +130,18 @@ class Clock:
                 Clock.timezone_retry[timezone] = time.time() + _TIMEZONE_RETRY_S
                 print(f"[TIMEZONE] Using stale cached data for '{timezone}'")
 
+        return timezone_info
+
+    @staticmethod
+    def utc_offset(timezone: str, refresh: bool = True) -> int:
+        # seconds. without refresh an old offset is used if there is one, to
+        # avoid waiting for the network
+        timezone_info = Clock._timezone_info(timezone, refresh)
+        return timezone_info.get('current_offset', 0) if timezone_info else 0
+
+    @staticmethod
+    def timezone(timezone: str):
+        timezone_info = Clock._timezone_info(timezone)
         if not timezone_info:
             return Clock
 

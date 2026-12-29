@@ -127,6 +127,24 @@ class ClockTest(unittest.TestCase):
             Clock.timezone_data = real_data
             Clock.timezone_retry.clear()
 
+    def test_utc_offset_without_refresh(self):
+        real_fetch, real_data = Clock._fetch_timezone_data, Clock.timezone_data
+        calls = []
+        Clock._fetch_timezone_data = staticmethod(lambda tz: calls.append(tz))
+        Clock.timezone_data = {'Test/Zone': {'current_offset': 3600, 'last_updated': 0}}
+        try:
+            self.assertEqual(Clock.utc_offset('Test/Zone', False), 3600)
+            self.assertEqual(calls, [])
+            self.assertEqual(Clock.utc_offset('Test/Zone'), 3600)
+            self.assertEqual(calls, ['Test/Zone'])
+            # nothing to use, so it has to be requested
+            self.assertEqual(Clock.utc_offset('Test/Other', False), 0)
+            self.assertEqual(calls, ['Test/Zone', 'Test/Other'])
+        finally:
+            Clock._fetch_timezone_data = staticmethod(real_fetch)
+            Clock.timezone_data = real_data
+            Clock.timezone_retry.clear()
+
     def test_timezone(self):
         TimezoneClock = Clock.timezone('Europe/Stockholm')
         self.assertTrue(issubclass(TimezoneClock, Clock))

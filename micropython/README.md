@@ -83,6 +83,12 @@ The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for send
 
 Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
 
+### New Year
+
+`NEW_YEAR` counts down to midnight on 31 December in the given `timezone`. In the last minute it shows the time in seconds (the last digit skips 7, 8 and 9, as it needs over 3 s to get back to 0), then in the last 10 seconds the flaps join in one by one and spin faster and faster, until they all land on the greeting at midnight. For the next 30 minutes the greeting takes turns with bands of color, and then stays for the rest of the day.
+
+Add `rehearse=1` to play the last two minutes and the start of the party at any time, or use the Rehearse link on the web page.
+
 ### Art and motion
 
 `ART` shows slanted bands of color, with uneven widths, that flow across the display. It uses the solid color flaps `$`, `&` and `#`, and blank for black. They are next to each other on the drum, so most changes are a single flip. New bands are made after they have moved a few times. Optional: `hold` (seconds between moves, default 40) and `rpm`.

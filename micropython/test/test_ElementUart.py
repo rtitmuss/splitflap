@@ -106,6 +106,19 @@ class ElementUartTest(unittest.TestCase):
                 self.elementUart.step()
             self.assertEqual(self.elementUart.get_motor_position(), [position % 2048])
 
+    def test_position_while_moving(self):
+        # delay 3, then a full rotation and 5 more steps
+        self.uartMessageMock.ack.append([0, True, [10, -1]])
+        self.elementUart.set_message(Message(15, [3, 0], [2 * 2048 + 15, 20]))
+        self.assertEqual(self.elementUart.count, 3 + 2048 + 5)
+
+        expected = [10] * 3 + [(10 + i) % 2048 for i in range(2048 + 6)]
+        for i, position in enumerate(expected):
+            if i % 7 == 0 or i == len(expected) - 1:
+                self.assertEqual(self.elementUart.get_motor_position(), [position, -1])
+            self.elementUart.step()
+        self.assertTrue(self.elementUart.is_stopped())
+
     def test_set_message_long_message_while_running(self):
         self.uartMessageMock.ack.append([0, False, [0, -1]])
         self.elementUart.set_message(Message(15, [5000, 9000], [2048 * 3, 2048 * 9]))

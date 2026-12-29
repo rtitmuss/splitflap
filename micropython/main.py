@@ -69,6 +69,9 @@ def downstream_machine_reset():
     uart_downstream.send_machine_reset(seq)
     # TODO wait for ack
 
+_POSITION_STEPS = const(200)
+
+
 @micropython.native
 def main_loop(source: Source):
     # loop metrics
@@ -77,6 +80,7 @@ def main_loop(source: Source):
     loop_buffer_index = 0
 
     interval_us = 0
+    motor_position = []
 
     gc.collect()
 
@@ -86,7 +90,12 @@ def main_loop(source: Source):
         is_stopped = panel.is_stopped()
         panel_led.value(not is_stopped)
 
-        message = source.load_message(is_stopped, panel.get_motor_position())
+        # reading the positions is slow enough to delay the motors, so only do
+        # it now and then while they turn
+        if is_stopped or loop_buffer_index % _POSITION_STEPS == 0 or source.needs_motor_position():
+            motor_position = panel.get_motor_position()
+
+        message = source.load_message(is_stopped, motor_position)
         if message:
             if message == UartMessage.MACHINE_RESET_MESSAGE:
                 downstream_machine_reset()

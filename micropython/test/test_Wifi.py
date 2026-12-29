@@ -1,3 +1,4 @@
+import struct
 import sys
 import time
 import unittest
@@ -35,8 +36,31 @@ class FakeNetwork:
 
 
 class FakeNtptime:
+    host = 'ntp.test'
+
+
+class FakeSocket:
+    AF_INET = SOCK_DGRAM = 0
+    reply = None
+
     @staticmethod
-    def settime():
+    def getaddrinfo(host, port):
+        return [(0, 0, 0, '', (host, port))]
+
+    @staticmethod
+    def socket(family, kind):
+        return FakeSocket()
+
+    def settimeout(self, timeout):
+        pass
+
+    def sendto(self, query, address):
+        pass
+
+    def recv(self, length):
+        return self.reply
+
+    def close(self):
         pass
 
 
@@ -57,6 +81,10 @@ class WifiTest(unittest.TestCase):
                 del sys.modules['secret']
         wifi_module.network = FakeNetwork
         wifi_module.ntptime = FakeNtptime
+        self.syncs = 0
+        self.real_set_time = wifi_module._set_time
+        wifi_module._set_time = self.count_sync
+        self.wifi_module = wifi_module
 
         self.now = 0
         self.real_ticks_ms = time.ticks_ms
@@ -65,6 +93,44 @@ class WifiTest(unittest.TestCase):
 
     def tearDown(self):
         time.ticks_ms = self.real_ticks_ms
+        self.wifi_module._set_time = self.real_set_time
+
+    def count_sync(self):
+        self.syncs += 1
+
+    def test_ntp_time_keeps_the_fraction(self):
+        real_socket = self.wifi_module.socket
+        self.wifi_module.socket = FakeSocket
+        try:
+            for seconds in (2208988800 + 1798761599, 2208988800 + 3000000000):
+                FakeSocket.reply = bytes(40) + struct.pack('!II', seconds % (1 << 32), 1 << 31)
+                self.assertEqual(self.wifi_module._ntp_time_ms(), (seconds - 2208988800) * 1000 + 500)
+        finally:
+            self.wifi_module.socket = real_socket
+
+    def test_time_sync_every_hour(self):
+        self.wifi.wlan.connected = True
+        self.wifi.connect()
+        self.wifi.connect()
+        self.assertEqual(self.syncs, 1)
+        self.now = 60 * 60 * 1000
+        self.wifi.connect(False)
+        self.assertEqual(self.syncs, 1)
+        self.wifi.connect()
+        self.assertEqual(self.syncs, 2)
+
+    def test_first_time_sync_is_not_put_off(self):
+        self.wifi.wlan.connected = True
+        self.wifi.connect(False)
+        self.assertEqual(self.syncs, 1)
+        # but it is when connecting again
+        self.wifi.wlan.connected = False
+        self.wifi.connect(False)
+        self.wifi.wlan.connected = True
+        self.wifi.connect(False)
+        self.assertEqual(self.syncs, 1)
+        self.wifi.connect()
+        self.assertEqual(self.syncs, 2)
 
     def test_power_saving_disabled(self):
         self.assertEqual(self.wifi.wlan.settings, {'pm': 0xa11140})

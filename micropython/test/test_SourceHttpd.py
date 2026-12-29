@@ -1,3 +1,4 @@
+import json
 import time
 import unittest
 from typing import Union, Tuple, Dict, List
@@ -36,8 +37,8 @@ class MockDisplay:
 class MockWifi:
     is_connected = True
 
-    def connect(self):
-        pass
+    def connect(self, can_sync=True):
+        self.can_sync = can_sync
 
 
 class MockClock(Clock):
@@ -94,7 +95,6 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertEqual(interval_ms, 60)
 
     def test_get_status_element_errors(self):
-        import json
         self.source_httpd.last_motor_position = [0, -1, 5]
         status_code, body, content_type = self.source_httpd.process_get_status()
         self.assertEqual(status_code, 200)
@@ -104,7 +104,6 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertFalse(status["healthy"])
 
     def test_get_status_healthy(self):
-        import json
         self.source_httpd.last_motor_position = [0, 1, 5]
         status_code, body, content_type = self.source_httpd.process_get_status()
         status = json.loads(body)
@@ -112,7 +111,6 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertTrue(status["healthy"])
 
     def test_get_status_incomplete_reading_is_unknown_not_error(self):
-        import json
         # before the first downstream ack only the primary's own elements
         # report a position; that must not show as element errors
         self.source_httpd.last_motor_position = [0, 1]  # display has 3
@@ -122,7 +120,6 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertIsNone(status["healthy"])
 
     def test_get_status_no_reading_is_unknown(self):
-        import json
         status_code, body, content_type = self.source_httpd.process_get_status()
         status = json.loads(body)
         self.assertEqual(status["element_errors"], [])
@@ -225,6 +222,51 @@ class SourceHttpdTest(unittest.TestCase):
         self.assertEqual(self.run_override(b'format=MESSAGE&minutes=2', 8000, 2_000_000), 120_000)
         # each message has its own time
         self.assertEqual(self.run_override(b'format=MESSAGE&minutes=x', 8000, 2_000_000), 600_000)
+
+    def test_flaps_not_moved_yet_are_not_errors(self):
+        for position, errors, healthy in ((-2048, [], None), (-1, [1], False), (5, [], True)):
+            self.source_httpd.last_motor_position = [5, position, 5]
+            status = json.loads(self.source_httpd.process_get_status()[1])
+            self.assertEqual((status['element_errors'], status['healthy']), (errors, healthy))
+
+    def test_next_message_while_moving(self):
+        self.source_httpd.httpd.poll = lambda timeout: None
+        ticks, now = time.ticks_ms, [1000]
+        time.ticks_ms = lambda: now[0]
+        try:
+            self.source_httpd.process_post_display(b'format=MESSAGE')
+            self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+            now[0] += 100
+            self.assertFalse(self.source_httpd.needs_motor_position())
+            self.assertIsNone(self.source_httpd.load_message(False, [0, 0, 0]))
+
+            self.mock_provider.continues = True
+            self.assertIsNotNone(self.source_httpd.load_message(True, [0, 0, 0]))
+            now[0] += 59
+            self.assertIsNone(self.source_httpd.load_message(False, [0, 0, 0]))
+            now[0] += 1
+            # a new web message waits
+            self.source_httpd.process_post_display(b'text=foo')
+            self.assertTrue(self.source_httpd.needs_motor_position())
+            self.assertIsNotNone(self.source_httpd.load_message(False, [0, 0, 0]))
+            self.assertIsNotNone(self.source_httpd.override_message)
+        finally:
+            time.ticks_ms = ticks
+
+    def test_time_sync_waits(self):
+        wifi = self.source_httpd.wifi
+        self.source_httpd.httpd.poll = lambda timeout: None
+        self.source_httpd.process_post_display(b'format=MESSAGE')
+        self.source_httpd.load_message(True, [0, 0, 0])
+        self.assertTrue(wifi.can_sync)
+        self.source_httpd.load_message(False, [0, 0, 0])
+        self.assertFalse(wifi.can_sync)
+
+        self.mock_provider.time_critical = True
+        self.source_httpd.process_post_display(b'format=MESSAGE')
+        self.source_httpd.load_message(True, [0, 0, 0])
+        self.source_httpd.load_message(True, [0, 0, 0])
+        self.assertFalse(wifi.can_sync)
 
     def test_schedule_change_does_not_wait_for_retry(self):
         self.use_failing_provider()

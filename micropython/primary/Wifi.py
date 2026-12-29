@@ -1,16 +1,20 @@
+import socket
+import struct
 import time
 
 # ignore import errors with unit tests on laptop
 try:
     import network
     import ntptime
+    from machine import RTC
 except ImportError:
     pass
 
 from secret import WIFI
 
-# the pico rtc drifts, resync ntp daily; retry more often until first sync
-_NTP_RESYNC_MS = 24 * 60 * 60 * 1000
+# the pico clock drifts, so resync ntp every hour; retry more often until
+# first sync
+_NTP_RESYNC_MS = 60 * 60 * 1000
 _NTP_RETRY_MS = 10 * 60 * 1000
 _NTP_INITIAL_RETRY_MS = 60 * 1000
 
@@ -21,6 +25,48 @@ _CONNECT_RETRY_MS = 15 * 1000
 # 0xa11140 is the value from the micropython docs (network.WLAN.PM_NONE is
 # not available in older versions)
 _PM_DISABLED = 0xa11140
+
+
+# seconds from 1900 (ntp) to 1970
+_NTP_EPOCH = 2208988800
+_NTP_TIMEOUT_S = 1
+
+
+def _ntp_time_ms() -> int:
+    query = bytearray(48)
+    query[0] = 0x1b
+    address = socket.getaddrinfo(ntptime.host, 123)[0][-1]
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(_NTP_TIMEOUT_S)
+        start = time.ticks_ms()
+        s.sendto(query, address)
+        reply = s.recv(48)
+        round_trip_ms = time.ticks_diff(time.ticks_ms(), start)
+    finally:
+        s.close()
+
+    seconds, fraction = struct.unpack('!II', reply[40:48])
+    if seconds < _NTP_EPOCH:
+        seconds += 1 << 32  # ntp time starts again in 2036
+    return (seconds - _NTP_EPOCH) * 1000 + (fraction >> 16) * 1000 // 65536 + round_trip_ms // 2
+
+
+def _set_rtc(seconds: int):
+    t = time.gmtime(seconds)
+    RTC().datetime((t[0], t[1], t[2], t[6] + 1, t[3], t[4], t[5], 0))
+
+
+def _set_time():
+    # ntptime.settime() ignores the fraction, which leaves the clock up to 1s
+    # behind. set the clock as the next second starts instead
+    now_ms = _ntp_time_ms()
+    time.sleep_ms(1000 - now_ms % 1000)
+    now_s = now_ms // 1000 + 1
+    _set_rtc(now_s)
+    if time.time() > now_s:
+        # the pico w adds a second straight away when the clock is set
+        _set_rtc(now_s - 1)
 
 
 class Wifi:
@@ -37,7 +83,7 @@ class Wifi:
 
     def _sync_ntp(self):
         try:
-            ntptime.settime()
+            _set_time()
             self.ntp_synced = True
             self.next_ntp_sync = time.ticks_add(time.ticks_ms(), _NTP_RESYNC_MS)
             print("ntp time set")
@@ -46,18 +92,19 @@ class Wifi:
             self.next_ntp_sync = time.ticks_add(time.ticks_ms(), retry_ms)
             print("ntp set time failed:", e)
 
-    def connect(self):
+    def connect(self, can_sync: bool = True):
+        # setting the time can take a few seconds, can_sync puts it off
         if self.wlan.isconnected():
             self.next_connect = None
             if not self.is_connected:
                 self.is_connected = True
-
-                self._sync_ntp()
+                self.next_ntp_sync = None
 
                 sta_if = network.WLAN(network.STA_IF)
                 print("wifi connected {}".format(sta_if.ifconfig()[0]))
 
-            elif time.ticks_diff(time.ticks_ms(), self.next_ntp_sync) >= 0:
+            is_due = self.next_ntp_sync is None or time.ticks_diff(time.ticks_ms(), self.next_ntp_sync) >= 0
+            if is_due and (can_sync or not self.ntp_synced):
                 self._sync_ntp()
 
         else:

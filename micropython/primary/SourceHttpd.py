@@ -41,6 +41,8 @@ class SourceHttpd(Source):
         self.current_text = None
         self.scheduled_time = None
         self.interruptible = False
+        self.continues = False
+        self.time_critical = False
 
         # Crontab
         self.last_crontab_data = None
@@ -91,8 +93,10 @@ class SourceHttpd(Source):
         num_elements = self.display.display_length()
         if len(self.last_motor_position) == num_elements:
             display_position = reorder(self.last_motor_position, 0, self.display.virtual_indices)
-            element_errors = [i for i, pos in enumerate(display_position) if pos < 0]
-            healthy = not element_errors
+            element_errors = [i for i, pos in enumerate(display_position) if pos == -1]
+            # other negative positions are from flaps that have not moved since
+            # they were turned on
+            healthy = False if element_errors else None if min(display_position) < 0 else True
         else:
             element_errors = []
             healthy = None
@@ -103,6 +107,7 @@ class SourceHttpd(Source):
             "cols": self.display.cols,
             "mem_free": gc.mem_free(),
             "uptime": uptime_s,
+            "time_ms": time.time_ns() // 1_000_000,
             "wifi": self.wifi.is_connected,
             "elements": num_elements,
             "element_errors": element_errors,
@@ -150,6 +155,8 @@ class SourceHttpd(Source):
         message, interval_ms = provider.get_message(args, self.display, motor_pos)
         self.current_text = provider.last_word
         self.interruptible = provider.interruptible
+        self.continues = provider.continues
+        self.time_critical = provider.time_critical
         return self.display.virtual_to_physical(message), interval_ms
 
     def load_crontab_message(self):
@@ -212,12 +219,21 @@ class SourceHttpd(Source):
             return 1000
         return max(0, min(1000, time.ticks_diff(self.scheduled_time, time.ticks_ms())))
 
+    def is_message_due(self) -> bool:
+        return self.scheduled_time is not None and time.ticks_diff(time.ticks_ms(), self.scheduled_time) >= 0
+
+    def needs_motor_position(self) -> bool:
+        return self.continues and self.is_message_due()
+
     def load_message(self, is_stopped: bool, physical_motor_position: [int]) -> Union[Message, None]:
         self.last_motor_position = physical_motor_position
-        self.wifi.connect()
+        self.wifi.connect(is_stopped and not self.time_critical)
         self.httpd.poll(self.poll_timeout() if is_stopped else 0)
 
         if not is_stopped:
+            if self.needs_motor_position():
+                return self.load_next_message(physical_motor_position)
+
             is_pending = self.override_message or self.calibration.is_pending()
             if not (self.interruptible and is_pending):
                 return None
@@ -226,6 +242,7 @@ class SourceHttpd(Source):
         calibrate_message = self.calibration.pending_message()
         if calibrate_message:
             self.interruptible = False
+            self.continues = False
             return calibrate_message
 
         if self.current_source == SOURCE_CALIBRATE:
@@ -239,12 +256,16 @@ class SourceHttpd(Source):
         if self.current_source == SOURCE_CRONTAB:
             self.load_crontab_message()
 
-        if self.current_data and self.scheduled_time and time.ticks_diff(time.ticks_ms(), self.scheduled_time) >= 0:
+        return self.load_next_message(physical_motor_position)
+
+    def load_next_message(self, physical_motor_position: [int]) -> Union[Message, None]:
+        if self.current_data and self.is_message_due():
             try:
                 message, interval = self.display_data_to_message(self.current_data, physical_motor_position)
             except Exception as e:
                 # never let bad provider data or a network error kill the main loop
                 print(f"[{self.current_source}] Provider error: {e}, data: {self.current_data}")
+                self.continues = False
                 if self.current_source == SOURCE_OVERRIDE:
                     self.end_override()
                 else:

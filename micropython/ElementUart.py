@@ -20,6 +20,13 @@ def _poll_factory(uart_message: UartMessage):
     return poll_func
 
 
+def _run_steps(motor_position: int, element_position: int, rotation: int) -> int:
+    steps = stepper_sub(element_position, motor_position)
+    if steps and rotation > 0:
+        rotation -= 1  # used up by the first pass of the target, see Element.step
+    return steps + max(rotation, 0) * STEPS_PER_REVOLUTION
+
+
 def _calculate_steps(motor_position: [int], element_delay: [int], element_position: [int], element_rotation: [int]) \
         -> int:
     max_steps = 0
@@ -27,11 +34,8 @@ def _calculate_steps(motor_position: [int], element_delay: [int], element_positi
         if motor_position[i] == -1:
             continue  # panicked element, won't move
 
-        steps = stepper_sub(element_position[i], motor_position[i])
-        rotation = element_rotation[i]
-        if steps and rotation > 0:
-            rotation -= 1  # used up by the first pass of the target, see Element.step
-        max_steps = max(max_steps, element_delay[i] + steps + rotation * STEPS_PER_REVOLUTION)
+        steps = _run_steps(motor_position[i], element_position[i], element_rotation[i])
+        max_steps = max(max_steps, element_delay[i] + steps)
     return max_steps
 
 
@@ -45,8 +49,11 @@ class ElementUart:
         self.element_rotation = []
         self.motor_position = []
         self.count = 0
+        self.pending_steps = 0
 
     def __str__(self):
+        self._apply_pending_steps()
+
         def _element_str_(i: int):
             state = ['motor={}'.format(self.motor_position[i])]
             if self.element_delay[i] > 0:
@@ -66,6 +73,7 @@ class ElementUart:
         if not message:
             return
 
+        self.pending_steps = 0
         self.element_delay = message.get_element_delay()
         element_position = message.get_element_position()
         self.element_position = [pos % STEPS_PER_REVOLUTION for pos in element_position]
@@ -104,32 +112,41 @@ class ElementUart:
         self.count = STEPS_PER_REVOLUTION + worst_extra
 
     def get_motor_position(self) -> [int]:
+        self._apply_pending_steps()
         return self.motor_position
 
     def is_stopped(self) -> bool:
         return self.count == 0
 
     def step(self):
+        # this runs for every motor step, so only count here. the positions
+        # are worked out when they are needed
         if self.count > 0:
             self.count -= 1
+            self.pending_steps += 1
 
-        element_delay = self.element_delay
-        element_position = self.element_position
-        element_rotation = self.element_rotation
-        motor_position = self.motor_position
+    def _apply_pending_steps(self):
+        pending_steps = self.pending_steps
+        self.pending_steps = 0
+        if not pending_steps:
+            return
 
         for i in range(len(self.motor_position)):
-            if motor_position[i] < 0:
+            if self.motor_position[i] < 0:
                 continue  # panicked element, preserve the -1 marker
 
-            if element_delay[i] > 0:
-                element_delay[i] -= 1
-            else:
-                if motor_position[i] != element_position[i] or element_rotation[i] > 0:
-                    motor_position[i] += 1
-                    motor_position[i] = motor_position[i] % STEPS_PER_REVOLUTION
-                    if motor_position[i] == element_position[i] and element_rotation[i] > 0:
-                        element_rotation[i] -= 1
+            delay = min(pending_steps, self.element_delay[i])
+            self.element_delay[i] -= delay
+
+            has_rotation = self.element_rotation[i] > 0
+            remaining = _run_steps(self.motor_position[i], self.element_position[i], self.element_rotation[i])
+            steps = min(pending_steps - delay, remaining)
+            if steps:
+                remaining -= steps
+                self.motor_position[i] = (self.motor_position[i] + steps) % STEPS_PER_REVOLUTION
+                self.element_rotation[i] = remaining // STEPS_PER_REVOLUTION
+                if has_rotation and remaining % STEPS_PER_REVOLUTION:
+                    self.element_rotation[i] += 1
 
 
 # ignore micropython.native with unit tests on laptop

@@ -19,9 +19,16 @@ class Provider:
     # True if a web message may replace this one while flaps are turning
     interruptible = False
 
+    # True if the next message changes this one while flaps are turning,
+    # instead of waiting for them to stop
+    continues = False
+
     # how long to keep running when sent from the web. None shows the message
     # once, for the usual time
     override_minutes = None
+
+    # True while a late message would be noticed, to put off slow work
+    time_critical = False
 
     def get_message(self, args: Dict[str, str], display: Display, motor_position: [int])\
             -> Tuple[Message, Union[int, None]]:
