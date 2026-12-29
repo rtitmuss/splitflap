@@ -5,7 +5,6 @@ import time
 # ignore import errors with unit tests on laptop
 try:
     import network
-    import ntptime
     from machine import RTC
 except ImportError:
     pass
@@ -16,7 +15,8 @@ from secret import WIFI
 # first sync
 _NTP_RESYNC_MS = 60 * 60 * 1000
 _NTP_RETRY_MS = 10 * 60 * 1000
-_NTP_INITIAL_RETRY_MS = 60 * 1000
+_NTP_INITIAL_RETRY_MS = 5 * 1000  # doubles each time, up to a minute
+_NTP_MAX_INITIAL_RETRY_MS = 60 * 1000
 
 # time to join and get an ip address before trying again
 _CONNECT_RETRY_MS = 15 * 1000
@@ -31,11 +31,14 @@ _PM_DISABLED = 0xa11140
 _NTP_EPOCH = 2208988800
 _NTP_TIMEOUT_S = 1
 
+# the next one is used after a failure, as a single server can stop answering
+_NTP_HOSTS = ('pool.ntp.org', 'time.cloudflare.com', '1.pool.ntp.org')
 
-def _ntp_time_ms() -> int:
+
+def _ntp_time_ms(host: str) -> int:
     query = bytearray(48)
     query[0] = 0x1b
-    address = socket.getaddrinfo(ntptime.host, 123)[0][-1]
+    address = socket.getaddrinfo(host, 123)[0][-1]
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.settimeout(_NTP_TIMEOUT_S)
@@ -57,10 +60,10 @@ def _set_rtc(seconds: int):
     RTC().datetime((t[0], t[1], t[2], t[6] + 1, t[3], t[4], t[5], 0))
 
 
-def _set_time():
+def _set_time(host: str):
     # ntptime.settime() ignores the fraction, which leaves the clock up to 1s
     # behind. set the clock as the next second starts instead
-    now_ms = _ntp_time_ms()
+    now_ms = _ntp_time_ms(host)
     time.sleep_ms(1000 - now_ms % 1000)
     now_s = now_ms // 1000 + 1
     _set_rtc(now_s)
@@ -74,6 +77,8 @@ class Wifi:
         self.is_connected = False
         self.ntp_synced = False
         self.next_ntp_sync = None
+        self.ntp_host = 0
+        self.initial_retry_ms = _NTP_INITIAL_RETRY_MS
         self.next_connect = None
 
         network.hostname("splitflap")
@@ -82,15 +87,20 @@ class Wifi:
         self.wlan.config(pm=_PM_DISABLED)
 
     def _sync_ntp(self):
+        host = _NTP_HOSTS[self.ntp_host]
         try:
-            _set_time()
+            _set_time(host)
             self.ntp_synced = True
             self.next_ntp_sync = time.ticks_add(time.ticks_ms(), _NTP_RESYNC_MS)
-            print("ntp time set")
+            print("ntp time set:", host)
         except Exception as e:
-            retry_ms = _NTP_RETRY_MS if self.ntp_synced else _NTP_INITIAL_RETRY_MS
+            retry_ms = _NTP_RETRY_MS
+            if not self.ntp_synced:
+                retry_ms = self.initial_retry_ms
+                self.initial_retry_ms = min(2 * retry_ms, _NTP_MAX_INITIAL_RETRY_MS)
             self.next_ntp_sync = time.ticks_add(time.ticks_ms(), retry_ms)
-            print("ntp set time failed:", e)
+            self.ntp_host = (self.ntp_host + 1) % len(_NTP_HOSTS)
+            print("ntp set time failed:", host, e)
 
     def connect(self, can_sync: bool = True):
         # setting the time can take a few seconds, can_sync puts it off

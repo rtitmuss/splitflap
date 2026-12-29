@@ -37,6 +37,7 @@ class MockDisplay:
 
 class MockWifi:
     is_connected = True
+    ntp_synced = True
 
     def connect(self, can_sync=True):
         self.can_sync = can_sync
@@ -125,6 +126,37 @@ class SourceHttpdTest(unittest.TestCase):
         status = json.loads(body)
         self.assertEqual(status["element_errors"], [])
         self.assertIsNone(status["healthy"])
+
+    def test_loading_until_the_time_is_known(self):
+        source = self.source_httpd
+        shown = []
+        source.display_data_to_message = lambda data, position: (shown.append(data), None)
+        source.crontab = ['* * * * * {"text": "foo"}']
+        source.wifi.ntp_synced = False
+        for _ in range(3):
+            source.load_message(True, [0, 0, 0])
+        self.assertEqual(shown, [{'text': 'CLO'}])  # once
+
+        # web messages still work
+        source.process_post_display(b'text=bar')
+        source.load_message(True, [0, 0, 0])
+        self.assertEqual(shown[1:], [{'text': 'bar'}])
+        source.end_override()
+        source.load_message(True, [0, 0, 0])
+        self.assertEqual(shown[2:], [{'text': 'CLO'}])
+
+        source.wifi.ntp_synced = True
+        source.load_message(True, [0, 0, 0])
+        self.assertEqual(shown[3:], [{'text': 'foo'}])
+
+    def test_loading_is_cleared_without_a_schedule(self):
+        source = self.source_httpd
+        shown = []
+        source.display_data_to_message = lambda data, position: (shown.append(data), None)
+        source.crontab = []
+        for source.wifi.ntp_synced in (False, True, True):
+            source.load_message(True, [0, 0, 0])
+        self.assertEqual(shown, [{'text': 'CLO'}, {'text': ''}])
 
     def use_failing_provider(self):
         class FlakyProvider(Provider):

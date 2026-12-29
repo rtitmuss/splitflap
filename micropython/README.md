@@ -98,7 +98,7 @@ The primary serves a web UI on port 80 (hostname `splitflap`) with tabs for send
 | `GET/POST /crontab` | Read/replace the crontab |
 | `GET/POST /calibrate...` | Flap offset calibration, persisted to `calibration.json` |
 
-Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
+After a restart the display shows `CLOCK LOADING` until it knows the time. Scheduled content uses a crontab (`crontab.txt`) where each command is a JSON display message; see the comments in that file for the format. Providers are selected with `format`: `CLOCK` (with `%H:%M` style codes plus `%t`/`%w` for temperature/weather), `WORD_CLOCK` (`lang`: `en`/`sv`), `DAD_JOKE`, `NEW_YEAR`, `ART`, `MOTION`, `ALL_LETTERS`.
 
 ### New Year
 

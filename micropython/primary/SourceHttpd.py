@@ -26,6 +26,9 @@ _ERROR_RETRY_MS = 30_000
 
 _MAX_OVERRIDE_MINUTES = 24 * 60
 
+# shown instead of the schedule until the time is known
+_LOADING_TEXT = 'CLOCK LOADING'
+
 
 class SourceHttpd(Source):
     def __init__(self, wifi: Wifi, display: Display, providers: Dict[str, Provider], clock: Clock, port: int = 0,
@@ -56,6 +59,7 @@ class SourceHttpd(Source):
         # Crontab
         self.last_crontab_data = None
         self.crontab = self.load_crontab()
+        self.is_loading = False
 
         # Override
         self.override_message = None
@@ -186,7 +190,24 @@ class SourceHttpd(Source):
         self.time_critical = provider.time_critical
         return self.display.virtual_to_physical(message), interval_ms
 
+    def load_loading_message(self):
+        if not self.is_loading:
+            self.is_loading = True
+            self.current_data = {'text': self.display.format_string_left_justified(_LOADING_TEXT)[0]}
+            self.scheduled_time = time.ticks_ms()
+
     def load_crontab_message(self):
+        if not self.wifi.ntp_synced:
+            # the clock starts in 2021, which would match the wrong lines
+            self.load_loading_message()
+            return
+
+        if self.is_loading:
+            # clear the text, in case nothing is scheduled now
+            self.is_loading = False
+            self.current_data = {'text': ''}
+            self.scheduled_time = time.ticks_ms()
+
         current_time = self.clock.now()
         time_tuple = (current_time.minute, current_time.hour, current_time.day, current_time.month, current_time.weekday)
         crontab_data = find_matching_crontab(time_tuple, self.crontab)
@@ -204,6 +225,7 @@ class SourceHttpd(Source):
     def start_override(self):
         if self.override_message:
             self.current_source = SOURCE_OVERRIDE
+            self.is_loading = False
             self.current_data = self.override_message
             self.scheduled_time = time.ticks_ms()
             self.override_message = None
