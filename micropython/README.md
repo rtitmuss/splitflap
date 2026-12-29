@@ -137,6 +137,8 @@ It turns each element for about three revolutions (around 15 s each) and reports
 | `stray home` | Sensor fired more than once per revolution, so letters will be wrong |
 | `lost steps` | A revolution took too many steps: friction, a loose drum or weak power |
 
+The elements that pass are then turned together with the PIO driver, each at its own speed, and should all stop on or close to an `A`. A fault only seen here is reported as `pio ...`; that element still works with the original driver.
+
 It also warns about a flickering sensor or a home position that varies, and lists the calibration offsets for which the last letter can't be reached.
 
 With the updated `selftest.py` on the board, test a single element (0-3, board order), or watch a sensor with the motors off while turning the drum by hand:

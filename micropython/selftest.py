@@ -1,5 +1,6 @@
 # Hardware self test for a single panel: turns each element in turn, measures
-# what the hall sensor sees and suggests a likely cause for any fault.
+# what the hall sensor sees and suggests a likely cause for any fault. The
+# elements that pass are then turned together with the pio driver.
 #
 # Flash the board, then run from the command line:
 #
@@ -17,6 +18,7 @@
 #   dwell home  - the sensor was active for more than 0.2 revolutions
 #   stray home  - the sensor fired more than once per revolution
 #   lost steps  - a revolution took more steps than the motor should need
+#   pio ...     - passed at first, but not with the pio driver
 #
 # missed home and dwell home use the same limits as the panics in Element.py.
 #
@@ -41,6 +43,13 @@ _MAX_REVOLUTION = 2048 + 20
 
 # sensor pulses closer together than this are one noisy pass of the magnet
 _BOUNCE_STEPS = 100
+
+# for the test of the pio driver. different speeds, as python can't do that
+_PIO_LETTER = 'A'
+_PIO_RPM = (15, 13, 11, 9)
+_PIO_REVOLUTIONS = 2
+_PIO_TIMEOUT_MS = 40_000
+_PIO_MAX_ERROR = 12
 
 # home position variation that is a visible part of a letter (~45 steps)
 _MAX_SPREAD = 10
@@ -198,6 +207,68 @@ def _test_element(index: int, element) -> str:
     return None
 
 
+def _test_pio(elements, indexes) -> dict:
+    # returns the reason for each element that failed
+    try:
+        from Board import create_pio_elements
+        from Message import PioMessage
+    except ImportError:
+        print('  skipped: the firmware on this board is too old')
+        return {}
+
+    try:
+        pio_elements = create_pio_elements(elements)
+    except Exception as e:
+        print('  FAIL: could not start: {}'.format(repr(e)))
+        return {i: 'pio start' for i in indexes}
+
+    target = _letter_position(_PIO_LETTER)
+    started = []
+    results = {}
+    try:
+        for i in indexes:
+            pio_elements[i].take_over(elements[i].element)
+            started.append(i)
+            speed = _PIO_RPM[i % len(_PIO_RPM)] * 10
+            pio_elements[i].set_message(PioMessage(
+                [0], [target + _PIO_REVOLUTIONS * STEPS_PER_REVOLUTION], [speed], [speed]))
+
+        start_ms = time.ticks_ms()
+        while not all([pio_elements[i].is_stopped() for i in indexes]):
+            if time.ticks_diff(time.ticks_ms(), start_ms) > _PIO_TIMEOUT_MS:
+                break
+            for i in indexes:
+                pio_elements[i].step()
+            time.sleep_ms(5)
+
+        for i in indexes:
+            stop = pio_elements[i].letter_stop
+            if stop.panic:
+                error = stop.panic
+            elif not pio_elements[i].is_stopped():
+                error = 'did not stop'
+            elif abs(stop.position - target) > _PIO_MAX_ERROR:
+                error = 'wrong position'
+            else:
+                error = None
+            print('  element {}: {} rpm, {}'.format(
+                i, _PIO_RPM[i % len(_PIO_RPM)],
+                'FAIL: {}'.format(error) if error else
+                'stopped {} steps from {}'.format(stop.position - target, _PIO_LETTER)))
+            if error:
+                results[i] = 'pio ' + error
+    finally:
+        for i in started:
+            pio_elements[i].hand_back(elements[i].element)
+
+    if results:
+        print('    - these passed with the original driver, so check for a weak 5V supply')
+        print('      as all motors turn at once. Or use the original driver')
+    else:
+        print("  check these all show '{}', or are close to it".format(_PIO_LETTER))
+    return results
+
+
 def _select(elements, only):
     if only is None:
         return list(range(len(elements)))
@@ -219,6 +290,11 @@ def run(only: int = None) -> bool:
         print('  sensor reads {} ({})'.format(
             element.sensor_pin.value(), 'at home' if _is_home(element) else 'not at home'))
         results[i] = _test_element(i, element)
+
+    passed = [i for i in sorted(results) if not results[i]]
+    if passed:
+        print('pio driver: elements {}'.format(passed))
+        results.update(_test_pio(elements, passed))
 
     ok = not any(results.values())
     print('self test {}'.format('PASSED' if ok else 'FAILED'))

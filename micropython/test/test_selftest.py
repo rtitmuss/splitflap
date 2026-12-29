@@ -1,7 +1,11 @@
+import time
 import unittest
 
+import Board
 import selftest
-from Element import _STEP_PATTERN
+from Element import Element, _STEP_PATTERN
+from ElementPio import ElementPio
+from pio_fakes import Drum, FakePioMotor
 
 
 class FakeTime:
@@ -70,11 +74,19 @@ class SelftestTest(unittest.TestCase):
     def setUp(self):
         self.real_time = selftest.time
         self.real_create = selftest.create_gpio_elements
+        self.real_test_pio = selftest._test_pio
+        self.pio_results = {}
+        selftest._test_pio = self.fake_test_pio
         selftest.time = FakeTime()
 
     def tearDown(self):
         selftest.time = self.real_time
         selftest.create_gpio_elements = self.real_create
+        selftest._test_pio = self.real_test_pio
+
+    def fake_test_pio(self, elements, indexes):
+        self.pio_indexes = indexes
+        return self.pio_results
 
     def check(self, element, expected):
         self.assertEqual(selftest._test_element(0, element), expected)
@@ -129,13 +141,65 @@ class SelftestTest(unittest.TestCase):
         bad = FakeElement(lambda position, steps: False)
         selftest.create_gpio_elements = lambda: [good, bad]
         self.assertFalse(selftest.run())
+        self.assertEqual(self.pio_indexes, [0])  # only those that passed
         self.assertTrue(selftest.run(0))
+        self.pio_results = {0: 'pio missed home'}
+        self.assertFalse(selftest.run(0))
         with self.assertRaises(ValueError):
             selftest.run(2)
 
     def test_watch(self):
         selftest.create_gpio_elements = lambda: [FakeElement(magnet)]
         selftest.watch(0, seconds=1)
+
+
+
+class SelftestPioTest(unittest.TestCase):
+    def setUp(self):
+        self.real = time.ticks_ms, time.sleep_ms, Board.create_pio_elements
+        self.now_ms = 0
+        self.drums = [Drum(100), Drum(900), Drum(1700)]
+        self.motors = [FakePioMotor(drum) for drum in self.drums]
+        self.elements = [FakeElement(lambda position, steps: False) for _ in self.drums]
+        for element in self.elements:
+            element.element = Element()
+        time.ticks_ms = lambda: self.now_ms
+        time.sleep_ms = self.advance
+        Board.create_pio_elements = lambda elements: [ElementPio(motor) for motor in self.motors]
+
+    def tearDown(self):
+        time.ticks_ms, time.sleep_ms, Board.create_pio_elements = self.real
+
+    def advance(self, ms):
+        for _ in range(ms):
+            self.now_ms += 1
+            for motor in self.motors:
+                motor.advance(1)
+
+    def test_pass(self):
+        self.assertEqual(selftest._test_pio(self.elements, [0, 2]), {})
+        self.assertEqual([drum.angle for drum in self.drums], [69, 900, 69])
+        self.assertFalse(any(motor.is_active for motor in self.motors))
+
+    def test_fault(self):
+        self.drums[1].magnet_steps = 0
+        self.assertEqual(selftest._test_pio(self.elements, [0, 1, 2]), {1: 'pio missed home'})
+        self.assertFalse(any(motor.is_active for motor in self.motors))
+
+    def test_motor_never_plays(self):
+        self.motors[0].advance = lambda ms: None
+        self.assertEqual(selftest._test_pio(self.elements, [0, 1]), {0: 'pio did not stop'})
+
+    def test_cannot_start(self):
+        def fail(elements):
+            raise MemoryError()
+
+        Board.create_pio_elements = fail
+        self.assertEqual(selftest._test_pio(self.elements, [0, 1]), {0: 'pio start', 1: 'pio start'})
+
+    def test_old_firmware(self):
+        del Board.create_pio_elements
+        self.assertEqual(selftest._test_pio(self.elements, [0]), {})
 
 
 if __name__ == '__main__':
