@@ -11,6 +11,16 @@ FONT_SIZE = 57;
 // W needs to be smaller to fit
 FONT_SCALE_W = 0.8;
 
+// The dots in the font are too high for ÄÖÜ, they are cut off by the end of the flap
+// and hidden behind the top of the frame. Draw flatter dots closer to the letter.
+// Heights are measured from the split line: the letters end at 27.4, the frame starts
+// at about 33.9 and the flap ends at 35.5.
+UMLAUT_DOT_BOTTOM = 28.6;
+UMLAUT_DOT_HEIGHT = 4;
+UMLAUT_DOT_WIDTH = 8;
+UMLAUT_DOT_SPACING = 11;    // Between the dot centers
+UMLAUT_DOT_OFFSET = 0.45;   // Center of the dots, to line up with the letters
+
 // Thickness of the flap and letters
 FLAP_THICKNESS = 1;
 LETTER_THICKNESS = 0.4;
@@ -142,13 +152,33 @@ module Letter(letter) {
         scale([letter == "W" ? FONT_SCALE_W : 1, 1, 1])
         translate([0, -FONT_SIZE/2, 0])
         linear_extrude(height=LETTER_THICKNESS, convexity=4)
-            text(letter, 
+            text(umlaut_base(letter),
                  size=FONT_SIZE, //letter == "W" ? FONT_SIZE_W : FONT_SIZE,
                  font=FONT,
                  halign="center",
                  valign="baseline");
+
+        if (umlaut_base(letter) != letter) {
+            linear_extrude(height=LETTER_THICKNESS, convexity=4)
+                UmlautDots();
+        }
     }
 }
+
+module UmlautDots() {
+    for (side = [-1, 1]) {
+        translate([UMLAUT_DOT_OFFSET + side * UMLAUT_DOT_SPACING/2,
+                   UMLAUT_DOT_BOTTOM + UMLAUT_DOT_HEIGHT/2])
+            scale([UMLAUT_DOT_WIDTH, UMLAUT_DOT_HEIGHT])
+                circle(d=1, $fn=48);
+    }
+}
+
+// The letter without its umlaut dots
+function umlaut_base(letter) =
+    letter == "Ä" ? "A" :
+    letter == "Ö" ? "O" :
+    letter == "Ü" ? "U" : letter;
 
 function instr(string, letter, i=0) = i < len(string) ?
     string[i] == letter || instr(string, letter, i+1) : false;
