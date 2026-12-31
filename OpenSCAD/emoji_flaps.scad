@@ -74,10 +74,15 @@ module EmojiFlap(front, back, color) {
 module EmojiFaces(front, back, color, extra) {
     translate([0, 0, FLAP_THICKNESS - COLOR_THICKNESS])
         linear_extrude(height=COLOR_THICKNESS + extra, convexity=6)
-            Emoji(front, color);
+            Clean() Emoji(front, color);
     translate([0, 0, -extra])
         linear_extrude(height=COLOR_THICKNESS + extra, convexity=6)
-            mirror([0, 1]) Emoji(back, color);
+            Clean() mirror([0, 1]) Emoji(back, color);
+}
+
+// Without this OpenSCAD drops some shapes from the STL, with "mesh is not closed"
+module Clean() {
+    offset(delta=-0.01) offset(delta=0.01) children();
 }
 
 module Preview() {
